@@ -95,6 +95,17 @@ func (e *APIError) Error() string {
 // raw "result". A failed envelope becomes an *APIError carrying the
 // gateway's description.
 func (c *Client) Call(ctx context.Context, method string, params map[string]string) (json.RawMessage, error) {
+	anyParams := make(map[string]any, len(params))
+	for k, v := range params {
+		anyParams[k] = v
+	}
+	return c.CallAny(ctx, method, anyParams, 0)
+}
+
+// CallAny posts arbitrary JSON parameters to /bot<token>/<method>. When
+// httpTimeout > 0 and c.HTTP is nil, it uses that timeout (e.g. for getUpdates
+// long polling).
+func (c *Client) CallAny(ctx context.Context, method string, params map[string]any, httpTimeout time.Duration) (json.RawMessage, error) {
 	if c.URL == "" {
 		return nil, errors.New("no gateway URL: set HONK_URL, --server or the config file")
 	}
@@ -110,7 +121,15 @@ func (c *Client) Call(ctx context.Context, method string, params map[string]stri
 	req.Header.Set("Content-Type", "application/json")
 	hc := c.HTTP
 	if hc == nil {
-		hc = &http.Client{Timeout: 30 * time.Second}
+		to := 30 * time.Second
+		if httpTimeout > 0 {
+			to = httpTimeout
+		}
+		hc = &http.Client{Timeout: to}
+	} else if httpTimeout > 0 && hc.Timeout > 0 && hc.Timeout < httpTimeout {
+		cp := *hc
+		cp.Timeout = httpTimeout
+		hc = &cp
 	}
 	res, err := hc.Do(req)
 	if err != nil {
@@ -122,7 +141,10 @@ func (c *Client) Call(ctx context.Context, method string, params map[string]stri
 		return nil, fmt.Errorf("request failed: %w", err)
 	}
 	defer res.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	body, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	if err != nil {
+		return nil, fmt.Errorf("read response: %w", err)
+	}
 	var env struct {
 		OK          bool            `json:"ok"`
 		Result      json.RawMessage `json:"result"`

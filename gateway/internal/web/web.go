@@ -59,7 +59,13 @@ func New() *Site {
 		}
 		ext := path.Ext(p)
 		ctype := mime.TypeByExtension(ext)
-		switch ext { // the system's MIME table may lack these
+		switch ext { // the system's MIME table may lack or vary on these
+		case ".html":
+			ctype = "text/html; charset=utf-8"
+		case ".css":
+			ctype = "text/css; charset=utf-8"
+		case ".js":
+			ctype = "text/javascript; charset=utf-8"
 		case ".woff2":
 			ctype = "font/woff2"
 		case ".svg":

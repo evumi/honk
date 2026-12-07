@@ -108,9 +108,11 @@ public struct QueuedMessage: Codable, Equatable, Sendable {
     /// Set by `MessageOpener` on the stand-in it makes for a message it could not open; never on the wire.
     /// `LocalStore` marks the stored row so real content can replace it later.
     public var placeholder: Bool = false
+    /// Preserved across local archive export/import; never sent by the gateway.
+    public var starred: Bool = false
 
     enum CodingKeys: String, CodingKey {
-        case kind, title, body, html, data, level, group, url, copy, icon, date, open, image, silent, ciphertext
+        case kind, title, body, html, data, level, group, url, copy, icon, date, open, image, silent, ciphertext, starred
         case parseMode = "parse_mode"
         case allowQueries = "allow_queries"
         case id = "message_id"
@@ -123,7 +125,7 @@ public struct QueuedMessage: Codable, Equatable, Sendable {
                 html: String = "", data: String = "", level: String = "", group: String = "", url: String = "",
                 copy: String = "", icon: String = "", ciphertext: String = "", open: String = "", image: String = "", parseMode: String = "",
                 silent: Bool = false, collapseID: String = "", allowQueries: Bool = false, date: Int64 = 0,
-                placeholder: Bool = false) {
+                placeholder: Bool = false, starred: Bool = false) {
         self.id = id
         self.botID = botID
         self.kind = kind
@@ -146,6 +148,7 @@ public struct QueuedMessage: Codable, Equatable, Sendable {
         self.allowQueries = allowQueries
         self.date = date
         self.placeholder = placeholder
+        self.starred = starred
     }
 
     // The gateway omits empty fields.
@@ -172,6 +175,7 @@ public struct QueuedMessage: Codable, Equatable, Sendable {
         collapseID = try c.decodeIfPresent(String.self, forKey: .collapseID) ?? ""
         allowQueries = try c.decodeIfPresent(Bool.self, forKey: .allowQueries) ?? false
         date = try c.decodeIfPresent(Int64.self, forKey: .date) ?? 0
+        starred = try c.decodeIfPresent(Bool.self, forKey: .starred) ?? false
     }
 }
 

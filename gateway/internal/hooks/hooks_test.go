@@ -99,23 +99,65 @@ func TestHooks(t *testing.T) {
 		{name: "github workflow failure", kind: "github", header: gh("workflow_run"),
 			body: `{"action":"completed","workflow_run":{"id":10,"workflow_id":77,"name":"CI","display_title":"Fix build","status":"completed","conclusion":"failure","html_url":"https://github.com/o/r/actions/runs/10","head_branch":"main","run_number":42},"repository":{"full_name":"o/r","html_url":"https://github.com/o/r"},"sender":{"login":"octocat"}}`,
 			want: map[string]string{"title": "CI: failure", "level": "timeSensitive", "url": "https://github.com/o/r/actions/runs/10", "group": "o/r", "body": "o/r #42 on main\nFix build"},
-			has:  map[string]string{"id": "gh-wf-"}},
+			has:  map[string]string{"id": "gh-wf-", "html": "FAILURE"}},
 		{name: "github workflow running", kind: "github", header: gh("workflow_run"),
 			body: `{"action":"in_progress","workflow_run":{"workflow_id":77,"name":"CI","status":"in_progress","conclusion":null,"html_url":"https://github.com/o/r/actions/runs/10","head_branch":"main","run_number":42},"repository":{"full_name":"o/r"}}`,
-			want: map[string]string{"title": "CI: in_progress", "level": "passive"}},
+			want: map[string]string{"title": "CI: in_progress", "level": "passive"}, has: map[string]string{"html": "IN_PROGRESS"}},
 		{name: "github release", kind: "github", header: gh("release"),
 			body: `{"action":"published","release":{"tag_name":"v1.2.0","name":"Honk 1.2","html_url":"https://github.com/o/r/releases/tag/v1.2.0","body":"Notes","prerelease":false},"repository":{"full_name":"o/r"}}`,
-			want: map[string]string{"title": "o/r Honk 1.2 published", "body": "Notes", "copy": "v1.2.0", "url": "https://github.com/o/r/releases/tag/v1.2.0"}},
+			want: map[string]string{"title": "o/r Honk 1.2 published", "body": "Notes", "copy": "v1.2.0", "url": "https://github.com/o/r/releases/tag/v1.2.0"},
+			has:  map[string]string{"html": "RELEASE"}},
 		{name: "github issues", kind: "github", header: gh("issues"),
 			body: `{"action":"opened","issue":{"number":7,"title":"It breaks","html_url":"https://github.com/o/r/issues/7","user":{"login":"alice"}},"repository":{"full_name":"o/r"},"sender":{"login":"alice"}}`,
-			want: map[string]string{"title": "o/r issue #7 opened", "body": "It breaks (by alice)", "url": "https://github.com/o/r/issues/7"}},
+			want: map[string]string{"title": "o/r issue #7 opened", "body": "It breaks (by alice)", "url": "https://github.com/o/r/issues/7"},
+			has:  map[string]string{"html": "ISSUE OPENED"}},
 		{name: "github push", kind: "github", header: gh("push"),
 			body: `{"ref":"refs/heads/main","compare":"https://github.com/o/r/compare/a...b","commits":[{"message":"one"},{"message":"two"}],"pusher":{"name":"alice"},"head_commit":{"message":"two\n\nmore"},"repository":{"full_name":"o/r"}}`,
-			want: map[string]string{"title": "o/r: 2 commit(s) to main", "body": "by alice\ntwo", "url": "https://github.com/o/r/compare/a...b"}},
+			want: map[string]string{"title": "o/r: 2 commit(s) to main", "body": "by alice\ntwo", "url": "https://github.com/o/r/compare/a...b"},
+			has:  map[string]string{"html": "PUSH"}},
 		{name: "github ping", kind: "github", header: gh("ping"), body: `{"zen":"x"}`, err: ErrIgnored},
 		{name: "github other", kind: "github", header: gh("star"), body: `{"action":"created","repository":{"full_name":"o/r"},"sender":{"login":"bob"}}`,
 			want: map[string]string{"title": "o/r star created", "body": "star event by bob"}},
 		{name: "github no event", kind: "github", body: `{}`, err: errAny},
+
+		{name: "sentry issue error", kind: "sentry",
+			body: `{"action":"created","data":{"issue":{"id":"991","shortId":"API-42","title":"NullPointerException","culprit":"checkout.go:88","level":"error","count":"17","permalink":"https://sentry.io/issues/991","project":{"slug":"api","name":"API"}}}}`,
+			want: map[string]string{"title": "[api] NullPointerException", "level": "timeSensitive", "group": "api", "url": "https://sentry.io/issues/991"},
+			has:  map[string]string{"id": "sentry-", "body": "checkout.go:88", "html": "ERROR"}},
+		{name: "sentry resolved", kind: "sentry",
+			body: `{"action":"resolved","data":{"issue":{"id":"991","title":"NullPointerException","level":"error","project":{"slug":"api"}}}}`,
+			want: map[string]string{"level": "passive"}, has: map[string]string{"title": "[RESOLVED]", "html": "RESOLVED"}},
+		{name: "sentry empty", kind: "sentry", body: `{}`, err: ErrIgnored},
+
+		{name: "uptimekuma down", kind: "uptimekuma",
+			body: `{"heartbeat":{"monitorID":12,"status":0,"time":"2026-01-02 03:04:05","msg":"502 Bad Gateway","ping":142},"monitor":{"id":12,"name":"API","url":"https://api.example.com/health"}}`,
+			want: map[string]string{"id": "uk-12", "title": "[DOWN] API", "body": "502 Bad Gateway", "level": "timeSensitive", "url": "https://api.example.com/health"},
+			has:  map[string]string{"html": "142 ms"}},
+		{name: "uptimekuma up", kind: "uptimekuma",
+			body: `{"heartbeat":{"monitorID":12,"status":1,"msg":"200 OK","ping":28},"monitor":{"id":12,"name":"API"}}`,
+			want: map[string]string{"id": "uk-12", "title": "[UP] API", "level": "passive"},
+			has:  map[string]string{"html": "UP"}},
+		{name: "uptimekuma empty", kind: "uptimekuma", body: `{}`, err: ErrIgnored},
+
+		{name: "gitlab pipeline failed", kind: "gitlab",
+			body: `{"object_kind":"pipeline","object_attributes":{"id":501,"ref":"main","status":"failed","duration":94},"project":{"path_with_namespace":"team/web","web_url":"https://gitlab.example/team/web"},"user":{"username":"alice"},"commit":{"message":"fix cache\n\ndetails"}}`,
+			want: map[string]string{"title": "team/web pipeline: failed", "level": "timeSensitive", "group": "team/web", "url": "https://gitlab.example/team/web/-/pipelines/501"},
+			has:  map[string]string{"id": "gl-pipe-", "body": "fix cache", "html": "PIPELINE FAILED"}},
+		{name: "gitlab mr merged", kind: "gitlab",
+			body: `{"object_kind":"merge_request","object_attributes":{"iid":19,"title":"Add dark mode","action":"merge","url":"https://gitlab.example/team/web/-/merge_requests/19","source_branch":"feat/dark","target_branch":"main"},"project":{"path_with_namespace":"team/web"},"user":{"username":"bob"}}`,
+			want: map[string]string{"title": "team/web MR !19 merge", "level": "passive", "url": "https://gitlab.example/team/web/-/merge_requests/19"},
+			has:  map[string]string{"id": "gl-merge_request-", "html": "MR MERGE"}},
+		{name: "gitlab missing kind", kind: "gitlab", body: `{}`, err: errAny},
+
+		{name: "stripe invoice failed", kind: "stripe",
+			body: `{"id":"evt_1","type":"invoice.payment_failed","livemode":true,"data":{"object":{"id":"in_99","amount_due":4900,"currency":"usd","status":"open","customer_email":"alice@example.com","hosted_invoice_url":"https://invoice.stripe.com/i/99","last_payment_error":{"message":"Card declined"}}}}`,
+			want: map[string]string{"title": "Stripe: invoice.payment_failed (USD 49.00)", "level": "timeSensitive", "group": "stripe", "copy": "in_99", "url": "https://invoice.stripe.com/i/99"},
+			has:  map[string]string{"id": "stripe-", "body": "Card declined", "html": "USD 49.00"}},
+		{name: "stripe jpy succeeded", kind: "stripe",
+			body: `{"id":"evt_2","type":"payment_intent.succeeded","livemode":false,"data":{"object":{"id":"pi_1","amount":1500,"currency":"jpy","status":"succeeded","receipt_email":"ken@example.com"}}}`,
+			want: map[string]string{"title": "Stripe: payment_intent.succeeded (JPY 1500)", "level": "active"},
+			has:  map[string]string{"html": "TEST"}},
+		{name: "stripe missing type", kind: "stripe", body: `{}`, err: errAny},
 
 		{name: "bark body", kind: "bark", rest: []string{"KEY", "hello world"}, want: map[string]string{"body": "hello world"}, absent: []string{"title"}},
 		{name: "bark title body", kind: "bark", rest: []string{"KEY", "Title", "Body"}, want: map[string]string{"title": "Title", "body": "Body"}},
@@ -211,5 +253,91 @@ func TestLookup(t *testing.T) {
 		if got := Lookup(doc, path); got != want {
 			t.Errorf("Lookup(%q) = %q, want %q", path, got, want)
 		}
+	}
+}
+
+func TestExtraHookEdgeCases(t *testing.T) {
+	// Stripe invoice.payment_failed prefers amount_due over amount_paid=0.
+	stripeFail := `{"id":"evt_1","type":"invoice.payment_failed","livemode":true,"data":{"object":{"id":"in_1","amount_paid":0,"amount_due":4900,"currency":"usd","status":"open","customer_email":"a@b.c"}}}`
+	got, err := Convert("stripe", Request{Body: []byte(stripeFail), Query: url.Values{}, Header: http.Header{}})
+	if err != nil {
+		t.Fatalf("stripe fail: %v", err)
+	}
+	if !strings.Contains(got.Get("title"), "USD 49.00") || strings.Contains(got.Get("title"), "USD 0.00") {
+		t.Errorf("stripe invoice.payment_failed title = %q, want USD 49.00", got.Get("title"))
+	}
+
+	// Stripe 3-decimal currency (KWD).
+	stripeKWD := `{"id":"evt_2","type":"invoice.paid","livemode":true,"data":{"object":{"id":"in_2","amount_paid":12345,"currency":"kwd","status":"paid"}}}`
+	got, err = Convert("stripe", Request{Body: []byte(stripeKWD), Query: url.Values{}, Header: http.Header{}})
+	if err != nil {
+		t.Fatalf("stripe kwd: %v", err)
+	}
+	if !strings.Contains(got.Get("title"), "KWD 12.345") {
+		t.Errorf("stripe kwd title = %q, want KWD 12.345", got.Get("title"))
+	}
+
+	// Uptime Kuma float ping and omitted status (must not default to DOWN).
+	uk := `{"heartbeat":{"monitorID":7,"ping":12.5,"msg":"Test notification"},"monitor":{"id":7,"name":"API","url":"https://api.example.com"}}`
+	got, err = Convert("uptimekuma", Request{Body: []byte(uk), Query: url.Values{}, Header: http.Header{}})
+	if err != nil {
+		t.Fatalf("uptimekuma: %v", err)
+	}
+	if strings.Contains(got.Get("title"), "DOWN") || !strings.Contains(got.Get("html"), "12.5 ms") {
+		t.Errorf("uptimekuma got title=%q html=%s", got.Get("title"), got.Get("html"))
+	}
+
+	// GitLab pipeline with float duration.
+	gl := `{"object_kind":"pipeline","project":{"path_with_namespace":"org/app","web_url":"https://gitlab.example.com/org/app"},"object_attributes":{"id":9,"ref":"main","status":"success","duration":12.4}}`
+	got, err = Convert("gitlab", Request{Body: []byte(gl), Query: url.Values{}, Header: http.Header{}})
+	if err != nil {
+		t.Fatalf("gitlab float duration: %v", err)
+	}
+	if !strings.Contains(got.Get("html"), "12s") {
+		t.Errorf("gitlab float duration missing from card: %s", got.Get("html"))
+	}
+
+	// Sentry metric alert with numeric id + action warning, plus ignored action passive.
+	sentryMetric := `{"action":"warning","data":{"metric_alert":{"id":98765,"title":"High latency","status":"warning","projects":["api"]}}}`
+	got, err = Convert("sentry", Request{Body: []byte(sentryMetric), Query: url.Values{}, Header: http.Header{}})
+	if err != nil {
+		t.Fatalf("sentry metric: %v", err)
+	}
+	if got.Get("level") != "active" || !strings.Contains(got.Get("title"), "High latency") {
+		t.Errorf("sentry metric warning = %v", got)
+	}
+	sentryIgnored := `{"action":"ignored","data":{"issue":{"id":"42","title":"Noise","level":"error","project":{"slug":"web"}}}}`
+	got, err = Convert("sentry", Request{Body: []byte(sentryIgnored), Query: url.Values{}, Header: http.Header{}})
+	if err != nil {
+		t.Fatalf("sentry ignored: %v", err)
+	}
+	if got.Get("level") != "passive" {
+		t.Errorf("sentry ignored level = %q, want passive", got.Get("level"))
+	}
+
+	// Grafana >128-byte fingerprint hashes cleanly within 128 bytes.
+	longFP := strings.Repeat("f", 200)
+	gf := `{"status":"firing","title":"Alert","alerts":[{"status":"firing","fingerprint":"` + longFP + `","labels":{"alertname":"Disk"}}]}`
+	got, err = Convert("grafana", Request{Body: []byte(gf), Query: url.Values{}, Header: http.Header{}})
+	if err != nil {
+		t.Fatalf("grafana long fp: %v", err)
+	}
+	if id := got.Get("id"); id == "" || len(id) > 128 {
+		t.Errorf("grafana id len = %d (%q), want 1..128", len(id), id)
+	}
+
+	// renderCard rejects >2048-char link and strips NUL bytes.
+	card := renderCard(cardSpec{
+		Badge:   "OK\x00!",
+		Color:   "red;background:url(x)",
+		Title:   "Hello\x00World",
+		Link:    "https://example.com/" + strings.Repeat("a", 2100),
+		LinkTxt: "Open",
+	})
+	if strings.ContainsRune(card, 0) || strings.Contains(card, "Open") || strings.Contains(card, "url(x)") {
+		t.Errorf("renderCard did not sanitize NUL/color/long link: %s", card)
+	}
+	if rp, err := widget.Inspect(card); err != nil || len(rp.Removed) > 0 {
+		t.Errorf("renderCard failed widget.Inspect: err=%v removed=%v", err, rp.Removed)
 	}
 }

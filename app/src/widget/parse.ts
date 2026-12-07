@@ -44,6 +44,22 @@ function parseAttrs(src: string): Record<string, string> {
   return attrs;
 }
 
+/** Finds the `>` closing an opening tag starting at `lt`, ignoring `>` inside quoted attribute values. */
+function findTagEnd(html: string, lt: number): number {
+  let quote = "";
+  for (let k = lt + 1; k < html.length; k++) {
+    const c = html[k];
+    if (quote) {
+      if (c === quote) quote = "";
+      continue;
+    }
+    if (c === '"' || c === "'") quote = c;
+    else if (c === ">") return k;
+  }
+  // Unclosed quote in broken markup: fall back to the first `>` so the rest of the card is not swallowed.
+  return quote ? html.indexOf(">", lt + 1) : -1;
+}
+
 /** Parses `html` into a list of top-level nodes. Never throws. */
 export function parse(html: string): WidgetNode[] {
   const root: ElementNode = { type: "element", tag: "#root", attrs: {}, children: [] };
@@ -73,8 +89,13 @@ export function parse(html: string): WidgetNode[] {
       i = end < 0 ? html.length : end + 1;
       continue;
     }
-    const end = html.indexOf(">", lt);
-    if (end < 0 || !/[a-zA-Z!]/.test(html[lt + 1] ?? "")) {
+    if (!/[a-zA-Z!]/.test(html[lt + 1] ?? "")) {
+      top().children.push({ type: "text", text: "<" });
+      i = lt + 1;
+      continue;
+    }
+    const end = findTagEnd(html, lt);
+    if (end < 0) {
       top().children.push({ type: "text", text: "<" });
       i = lt + 1;
       continue;
@@ -96,9 +117,11 @@ export function parse(html: string): WidgetNode[] {
     if (tag === "html" || tag === "head" || tag === "body") continue;
     top().children.push(el);
     if (RAW.has(tag)) {
-      // Case-insensitively, on the text itself: lowercasing it could change its length.
-      const closeAt = new RegExp(`</${tag}`, "i").exec(html.slice(i));
-      const close = closeAt ? i + closeAt.index : -1;
+      // Case-insensitively with tag boundary (`</style>` or `</style >`, never `</stylefoo>`).
+      const closeRe = new RegExp(`</${tag}(?=[\\s/>])`, "gi");
+      closeRe.lastIndex = i;
+      const closeAt = closeRe.exec(html);
+      const close = closeAt ? closeAt.index : -1;
       el.children.push({ type: "text", text: html.slice(i, close < 0 ? html.length : close) });
       i = close < 0 ? html.length : html.indexOf(">", close) + 1 || html.length;
       continue;

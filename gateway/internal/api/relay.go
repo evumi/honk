@@ -280,15 +280,10 @@ func reserve(l *rate.Limiter) int {
 func (s *Server) relayTokenWait(platform, token string) int {
 	sum := sha256.Sum256([]byte(platform + "\x00" + token))
 	k := hex.EncodeToString(sum[:12])
+	per := float64(s.opts.RelayTokenPerMinute)
 	s.rs.mu.Lock()
 	defer s.rs.mu.Unlock()
-	l, found := s.rs.tokens[k]
-	if !found {
-		per := float64(s.opts.RelayTokenPerMinute)
-		l = &limiter{Limiter: rate.NewLimiter(rate.Limit(per/60), s.opts.RelayTokenPerMinute)}
-		s.rs.tokens[k] = l
-	}
-	l.last = time.Now()
+	l := bucket(s.rs.tokens, k, rate.Limit(per/60), s.opts.RelayTokenPerMinute)
 	return reserve(l.Limiter)
 }
 

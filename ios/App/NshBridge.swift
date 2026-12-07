@@ -92,9 +92,22 @@ final class NshBridge {
             }
             return try service.store.messages(botID: m.botID, before: m.before, limit: m.limit).map(HostJSON.message)
         }
+        handle("honk.messages.starred") { [service] args in
+            let s = HostArgs.StarredMessages(CallArgs(args))
+            return try service.store.starredMessages(botID: s.botID, before: s.before, limit: s.limit).map(HostJSON.message)
+        }
         handle("honk.search") { [service] args in
             let s = try HostArgs.Search(CallArgs(args))
             return try service.store.search(s.query, before: s.before).map(HostJSON.message)
+        }
+        handle("honk.dnd.get") { [service] _ in
+            HostJSON.quietHours(service.store.quietHours)
+        }
+        handle("honk.dnd.set") { [service] args in
+            let dnd = try HostArgs.QuietHoursSet(CallArgs(args)).quietHours
+            try service.store.setQuietHours(dnd)
+            service.changed()
+            return HostJSON.quietHours(service.store.quietHours)
         }
 
         // MARK: retention, export and import
@@ -247,7 +260,7 @@ final class NshBridge {
         }
         handle("honk.bot.setMuted") { [service] args in
             let a = CallArgs(args)
-            try service.store.setMuted(botID: try a.require("botId"), a.bool("muted") ?? false)
+            try service.store.setMuted(botID: try a.require("botId"), a.bool("muted") ?? false, until: a.int("until") ?? 0)
             service.changed()
             return true
         }
@@ -273,6 +286,12 @@ final class NshBridge {
 
         // MARK: messages
 
+        handle("honk.message.setStarred") { [service] args in
+            let a = CallArgs(args)
+            try service.store.setStarred(messageID: try a.require("messageId"), a.bool("starred") ?? false)
+            service.changed()
+            return true
+        }
         handle("honk.message.delete") { [service] args in
             if let n = try service.store.deleteMessage(id: try CallArgs(args).require("messageId")) {
                 service.removeNotifications([n])

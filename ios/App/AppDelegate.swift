@@ -93,7 +93,23 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
                 completionHandler([.list, .badge])
                 incoming(info.botID, info.messageID)
             } else {
-                completionHandler([.banner, .list, .sound, .badge])
+                let quiet: Bool = {
+                    if #available(iOS 15.0, *), notification.request.content.interruptionLevel == .passive { return true }
+                    guard let info else { return false }
+                    let level: String = {
+                        if #available(iOS 15.0, *) {
+                            switch notification.request.content.interruptionLevel {
+                            case .timeSensitive: return "timeSensitive"
+                            case .passive: return "passive"
+                            case .active: return "active"
+                            default: return ""
+                            }
+                        }
+                        return ""
+                    }()
+                    return (try? service.store.shouldSilence(botID: info.botID, level: level)) == true
+                }()
+                completionHandler(quiet ? [.list, .badge] : [.banner, .list, .sound, .badge])
             }
         }
     }

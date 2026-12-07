@@ -244,14 +244,68 @@ func (s *Store) Ack(ctx context.Context, d Device, upTo int64) (int64, error) {
 // items back until they expire.
 func (s *Store) Cleanup(ctx context.Context, ackedKeep time.Duration) (int64, error) {
 	now := s.now()
-	res, err := s.db.ExecContext(ctx, `
-		DELETE FROM messages WHERE expires_at <= ?1 OR (
-		  created_at <= ?2 AND id <= (SELECT MIN(acked_up_to) FROM devices WHERE owner_id = messages.owner_id))`,
-		now.UnixMilli(), now.Add(-ackedKeep).UnixMilli())
+	nowMS := now.UnixMilli()
+	cutoffMS := now.Add(-ackedKeep).UnixMilli()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
-	return res.RowsAffected()
+	defer tx.Rollback()
+
+	// Delete expired rows via messages_expiry(expires_at).
+	res, err := tx.ExecContext(ctx, `DELETE FROM messages WHERE expires_at <= ?`, nowMS)
+	if err != nil {
+		return 0, err
+	}
+	total, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+
+	// Collect per-owner watermarks only for owners that currently have queued messages.
+	rows, err := tx.QueryContext(ctx, `
+		SELECT owner_id, MIN(acked_up_to) FROM devices
+		WHERE owner_id IN (SELECT DISTINCT owner_id FROM messages)
+		GROUP BY owner_id
+		HAVING MIN(acked_up_to) > 0`)
+	if err != nil {
+		return 0, err
+	}
+	type watermark struct {
+		ownerID string
+		upTo    int64
+	}
+	var marks []watermark
+	for rows.Next() {
+		var w watermark
+		if err := rows.Scan(&w.ownerID, &w.upTo); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		marks = append(marks, w)
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	// Delete acked rows per owner via messages_owner(owner_id, id).
+	for _, w := range marks {
+		res, err := tx.ExecContext(ctx,
+			`DELETE FROM messages WHERE owner_id = ? AND id <= ? AND created_at <= ?`,
+			w.ownerID, w.upTo, cutoffMS)
+		if err != nil {
+			return 0, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		total += n
+	}
+	return total, tx.Commit()
 }
 
 // PushStillWanted reports whether a push for item msgID is still worth

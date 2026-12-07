@@ -1,5 +1,7 @@
 package dev.evumi.honk.core
 
+import java.util.TimeZone
+
 /**
  * The device's SQLite database: bots with their local flags (muted, pinned),
  * messages, and the sync cursor.
@@ -14,6 +16,7 @@ package dev.evumi.honk.core
 class LocalStore(private val sql: Sql) {
     private val lock = Any()
     private var inTransaction = false
+    private var ftsEnabled = false
 
     init {
         migrate()
@@ -59,6 +62,52 @@ class LocalStore(private val sql: Sql) {
                 sql.exec("PRAGMA user_version = 6")
             }
         }
+        // v7: partial index for unread counts / markRead, and date index for retention pruning.
+        if ((scalar("PRAGMA user_version") ?: 0) < 7) {
+            transaction {
+                sql.exec("CREATE INDEX IF NOT EXISTS messages_unread ON messages(bot_id) WHERE read = 0")
+                sql.exec("CREATE INDEX IF NOT EXISTS messages_date ON messages(date)")
+                sql.exec("PRAGMA user_version = 7")
+            }
+        }
+        // v8: temporary bot snooze (`bots.muted_until`) and starred messages (`messages.starred`).
+        if ((scalar("PRAGMA user_version") ?: 0) < 8) {
+            transaction {
+                val botCols = sql.query("PRAGMA table_info(bots)") { it.text(1).orEmpty() }.toSet()
+                if ("muted_until" !in botCols) {
+                    sql.exec("ALTER TABLE bots ADD COLUMN muted_until INTEGER NOT NULL DEFAULT 0")
+                }
+                val msgCols = sql.query("PRAGMA table_info(messages)") { it.text(1).orEmpty() }.toSet()
+                if ("starred" !in msgCols) {
+                    sql.exec("ALTER TABLE messages ADD COLUMN starred INTEGER NOT NULL DEFAULT 0")
+                }
+                sql.exec("CREATE INDEX IF NOT EXISTS messages_starred ON messages(id) WHERE starred = 1")
+                sql.exec("PRAGMA user_version = 8")
+            }
+        }
+        ensureFTS()
+    }
+
+    /**
+     * Sets up external-content FTS5 trigram search when this SQLite build supports it;
+     * older Android SQLite builds without FTS5/trigram fall back cleanly to LIKE.
+     */
+    private fun ensureFTS() {
+        ftsEnabled = try {
+            if (scalar("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts'") != null) {
+                sql.query("SELECT rowid FROM messages_fts LIMIT 0") { it.long(0) }
+                true
+            } else {
+                transaction {
+                    if (scalar("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts'") == null) {
+                        FTS_SETUP.forEach { sql.exec(it) }
+                    }
+                }
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     // applying queued items
@@ -76,21 +125,23 @@ class LocalStore(private val sql: Sql) {
 
     private fun insert(m: QueuedMessage, notificationId: String?): ApplyResult {
         val stale = mutableListOf<String>()
+        var wasStarred = false
         if (m.collapseId.isNotEmpty()) {
-            // A newer message with the same id replaces older ones.
+            // A newer message with the same id replaces older ones while preserving any star.
             val older = sql.query(
-                "SELECT id, notif_id FROM messages WHERE bot_id = ? AND collapse_id = ? AND id <> ?",
+                "SELECT id, notif_id, starred FROM messages WHERE bot_id = ? AND collapse_id = ? AND id <> ?",
                 listOf(m.botId, m.collapseId, m.id),
-            ) { it.long(0) to it.text(1) }
-            for ((id, notif) in older) {
+            ) { Triple(it.long(0), it.text(1), it.long(2) != 0L) }
+            for ((id, notif, st) in older) {
+                if (st) wasStarred = true
                 if (notif != null && notif != notificationId) stale += notif
                 sql.run("DELETE FROM messages WHERE id = ?", listOf(id))
             }
         }
         sql.run(
             """
-            INSERT INTO messages (id, bot_id, title, body, html, data, level, group_key, url, copy_text, icon, open_mode, image, parse_mode, silent, collapse_id, allow_queries, date, notif_id, placeholder)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO messages (id, bot_id, title, body, html, data, level, group_key, url, copy_text, icon, open_mode, image, parse_mode, silent, collapse_id, allow_queries, date, notif_id, placeholder, starred)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               title = CASE WHEN messages.placeholder = 1 AND excluded.placeholder = 0 THEN excluded.title ELSE messages.title END,
               body = CASE WHEN messages.placeholder = 1 AND excluded.placeholder = 0 THEN excluded.body ELSE messages.body END,
@@ -104,11 +155,13 @@ class LocalStore(private val sql: Sql) {
               data = CASE WHEN messages.placeholder = 0 AND excluded.placeholder = 1 THEN messages.data ELSE excluded.data END,
               allow_queries = CASE WHEN messages.placeholder = 0 AND excluded.placeholder = 1 THEN messages.allow_queries ELSE excluded.allow_queries END,
               placeholder = CASE WHEN messages.placeholder = 1 THEN excluded.placeholder ELSE 0 END,
-              notif_id = COALESCE(messages.notif_id, excluded.notif_id)
+              notif_id = COALESCE(messages.notif_id, excluded.notif_id),
+              starred = MAX(messages.starred, excluded.starred)
             """.trimIndent(),
             listOf(
                 m.id, m.botId, m.title, m.body, m.html, m.data, m.level, m.group, m.url, m.copy, m.icon,
                 m.open, m.image, m.parseMode, m.silent, m.collapseId, m.allowQueries, m.date, notificationId, m.placeholder,
+                m.starred || wasStarred,
             ),
         )
         return ApplyResult(message = messageUnlocked(m.id), staleNotificationIds = stale)
@@ -175,10 +228,12 @@ class LocalStore(private val sql: Sql) {
             if (scalar("SELECT COUNT(*) FROM bots WHERE id = ?", listOf(new)) == 1L) {
                 sql.run(
                     """
-                    UPDATE bots SET muted = MAX(muted, (SELECT muted FROM bots WHERE id = ?)),
+                    UPDATE bots SET muted_until = CASE WHEN MAX(muted, (SELECT muted FROM bots WHERE id = ?)) = 1 THEN 0
+                                                       ELSE MAX(muted_until, (SELECT muted_until FROM bots WHERE id = ?)) END,
+                                    muted = MAX(muted, (SELECT muted FROM bots WHERE id = ?)),
                                     pinned = MAX(pinned, (SELECT pinned FROM bots WHERE id = ?)) WHERE id = ?
                     """.trimIndent(),
-                    listOf(old, old, new),
+                    listOf(old, old, old, old, new),
                 )
                 sql.run("DELETE FROM bots WHERE id = ?", listOf(old))
             } else {
@@ -238,11 +293,69 @@ class LocalStore(private val sql: Sql) {
         }
     }
 
-    fun setMuted(botId: String, muted: Boolean) = locked { sql.run("UPDATE bots SET muted = ? WHERE id = ?", listOf(muted, botId)) }
+    fun setMuted(botId: String, muted: Boolean, until: Long = 0L) = locked {
+        if (until > 0L) {
+            sql.run("UPDATE bots SET muted = 0, muted_until = ? WHERE id = ?", listOf(until, botId))
+        } else {
+            sql.run("UPDATE bots SET muted = ?, muted_until = 0 WHERE id = ?", listOf(muted, botId))
+        }
+    }
 
     fun setPinned(botId: String, pinned: Boolean) = locked { sql.run("UPDATE bots SET pinned = ? WHERE id = ?", listOf(pinned, botId)) }
 
-    fun isMuted(botId: String): Boolean = locked { scalar("SELECT muted FROM bots WHERE id = ?", listOf(botId)) == 1L }
+    fun isMuted(botId: String, now: Long = System.currentTimeMillis()): Boolean = locked {
+        scalar("SELECT CASE WHEN muted = 1 OR muted_until > ? THEN 1 ELSE 0 END FROM bots WHERE id = ?", listOf(now, botId)) == 1L
+    }
+
+    /** Device-local night Do Not Disturb settings (kept across [reset]). */
+    var quietHours: QuietHours
+        get() = locked {
+            val raw = sql.query("SELECT value FROM meta WHERE key = 'dnd'") { it.text(0) }.firstOrNull() ?: return@locked QuietHours()
+            val parts = raw.split(",").mapNotNull { it.toIntOrNull() }
+            if (parts.size != 4) return@locked QuietHours()
+            QuietHours(parts[0] != 0, parts[1], parts[2], parts[3] != 0).normalized()
+        }
+        set(value) = locked {
+            val n = value.normalized()
+            val encoded = "${if (n.enabled) 1 else 0},${n.start},${n.end},${if (n.allowTimeSensitive) 1 else 0}"
+            sql.run(
+                "INSERT INTO meta (key, value) VALUES ('dnd', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                listOf(encoded),
+            )
+        }
+
+    /** Whether a notification for [botId] at [level] should be delivered silently right now. */
+    fun shouldSilence(botId: String, level: String = "", now: Long = System.currentTimeMillis(), zone: TimeZone = TimeZone.getDefault()): Boolean {
+        if (isMuted(botId, now)) return true
+        val dnd = quietHours
+        if (dnd.isActive(now, zone)) {
+            if (dnd.allowTimeSensitive && level == "timeSensitive") return false
+            return true
+        }
+        return false
+    }
+
+    fun setStarred(messageId: Long, starred: Boolean) = locked {
+        sql.run("UPDATE messages SET starred = ? WHERE id = ?", listOf(starred, messageId))
+    }
+
+    /** Starred messages (every bot when [botId] is null), newest first. */
+    fun starredMessages(botId: String? = null, before: Long? = null, limit: Int = 50): List<StoredMessage> = locked {
+        val bound = before ?: Long.MAX_VALUE
+        if (botId != null) {
+            sql.query(
+                "SELECT $MESSAGE_COLS FROM messages WHERE starred = 1 AND bot_id = ? AND id < ? ORDER BY id DESC LIMIT ?",
+                listOf(botId, bound, limit),
+                ::readMessage,
+            )
+        } else {
+            sql.query(
+                "SELECT $MESSAGE_COLS FROM messages WHERE starred = 1 AND id < ? ORDER BY id DESC LIMIT ?",
+                listOf(bound, limit),
+                ::readMessage,
+            )
+        }
+    }
 
     // reading
 
@@ -288,16 +401,30 @@ class LocalStore(private val sql: Sql) {
     fun search(query: String, before: Long? = null, limit: Int = 50): List<StoredMessage> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
-        val pattern = likePattern(q)
+        val bound = before ?: Long.MAX_VALUE
         return locked {
-            sql.query(
-                """
-                SELECT $MESSAGE_COLS FROM messages
-                WHERE id < ? AND (title LIKE ? ESCAPE '\' OR body LIKE ? ESCAPE '\') ORDER BY id DESC LIMIT ?
-                """.trimIndent(),
-                listOf(before ?: Long.MAX_VALUE, pattern, pattern, limit),
-                ::readMessage,
-            )
+            if (ftsEnabled && q.codePointCount(0, q.length) >= 3 && !q.contains('\u0000')) {
+                sql.query(
+                    """
+                    SELECT $FTS_MESSAGE_COLS FROM messages_fts
+                    JOIN messages m ON m.id = messages_fts.rowid
+                    WHERE messages_fts MATCH ? AND m.id < ?
+                    ORDER BY m.id DESC LIMIT ?
+                    """.trimIndent(),
+                    listOf(ftsPhrase(q), bound, limit),
+                    ::readMessage,
+                )
+            } else {
+                val pattern = likePattern(q)
+                sql.query(
+                    """
+                    SELECT $MESSAGE_COLS FROM messages
+                    WHERE id < ? AND (title LIKE ? ESCAPE '\' OR body LIKE ? ESCAPE '\') ORDER BY id DESC LIMIT ?
+                    """.trimIndent(),
+                    listOf(bound, pattern, pattern, limit),
+                    ::readMessage,
+                )
+            }
         }
     }
 
@@ -325,10 +452,10 @@ class LocalStore(private val sql: Sql) {
         val cutoff = now - days * 86_400_000L
         return locked {
             transaction {
-                val ids = sql.query("SELECT notif_id FROM messages WHERE date < ? AND notif_id IS NOT NULL", listOf(cutoff)) {
+                val ids = sql.query("SELECT notif_id FROM messages WHERE date < ? AND starred = 0 AND notif_id IS NOT NULL", listOf(cutoff)) {
                     it.text(0)
                 }.filterNotNull()
-                sql.run("DELETE FROM messages WHERE date < ?", listOf(cutoff))
+                sql.run("DELETE FROM messages WHERE date < ? AND starred = 0", listOf(cutoff))
                 ids
             }
         }
@@ -389,32 +516,37 @@ class LocalStore(private val sql: Sql) {
 
     /** The chat list: pinned first, then by latest message. */
     fun chats(): List<ChatSummary> = locked {
-        val rows = sql.query(
+        sql.query(
             """
-            SELECT b.id, b.name, b.avatar, b.default_level, b.created_at, b.updated_at, b.muted, b.pinned,
-                   (SELECT COUNT(*) FROM messages m WHERE m.bot_id = b.id AND m.read = 0),
-                   (SELECT MAX(id) FROM messages m WHERE m.bot_id = b.id), b.encrypted
-            FROM bots b
+            SELECT b.id, b.name, b.avatar, b.default_level, b.created_at, b.updated_at, b.encrypted,
+                   b.muted, b.muted_until, b.pinned, b.unread,
+                   $JOINED_MESSAGE_COLS
+            FROM (
+              SELECT id, name, avatar, default_level, created_at, updated_at, encrypted, muted, muted_until, pinned,
+                     (SELECT COUNT(*) FROM messages m WHERE m.bot_id = bots.id AND m.read = 0) AS unread,
+                     (SELECT MAX(m.id) FROM messages m WHERE m.bot_id = bots.id) AS last_id
+              FROM bots
+            ) b
+            LEFT JOIN messages lm ON lm.id = b.last_id
             """.trimIndent(),
         ) { r ->
             ChatSummary(
-                bot = readBot(r, encryptedColumn = 10),
-                muted = r.long(6) != 0L,
-                pinned = r.long(7) != 0L,
-                last = null,
-                unread = r.long(8).toInt(),
-            ) to (if (r.isNull(9)) null else r.long(9))
-        }
-        rows.map { (chat, lastId) -> if (lastId != null) chat.copy(last = messageUnlocked(lastId)) else chat }
-            .sortedWith(
-                compareByDescending<ChatSummary> { it.pinned }
-                    .thenByDescending { it.last?.date ?: it.bot.createdAt },
+                bot = readBot(r),
+                muted = r.long(7) != 0L,
+                pinned = r.long(9) != 0L,
+                last = if (r.isNull(11)) null else readMessage(r, offset = 11),
+                unread = r.long(10).toInt(),
+                mutedUntil = r.long(8),
             )
+        }.sortedWith(
+            compareByDescending<ChatSummary> { it.pinned }
+                .thenByDescending { it.last?.date ?: it.bot.createdAt },
+        )
     }
 
-    /** Unread messages of bots that are not muted: the badge. */
-    fun unreadTotal(): Int = locked {
-        (scalar("SELECT COUNT(*) FROM messages m JOIN bots b ON b.id = m.bot_id WHERE m.read = 0 AND b.muted = 0") ?: 0).toInt()
+    /** Unread messages of bots that are not muted or snoozed: the badge. */
+    fun unreadTotal(now: Long = System.currentTimeMillis()): Int = locked {
+        (scalar("SELECT COUNT(*) FROM messages m JOIN bots b ON b.id = m.bot_id WHERE m.read = 0 AND b.muted = 0 AND b.muted_until <= ?", listOf(now)) ?: 0).toInt()
     }
 
     /** How many of a bot's messages are unread. */
@@ -460,8 +592,8 @@ class LocalStore(private val sql: Sql) {
             val ids = sql.query("SELECT notif_id FROM messages WHERE notif_id IS NOT NULL") { it.text(0) }.filterNotNull()
             sql.exec("DELETE FROM messages")
             sql.exec("DELETE FROM bots")
-            // The retention choice is about this phone, not the gateway: it stays.
-            sql.exec("DELETE FROM meta WHERE key <> 'retention'")
+            // The retention and quiet-hours choices are about this phone, not the gateway: they stay.
+            sql.exec("DELETE FROM meta WHERE key NOT IN ('retention', 'dnd')")
             ids
         }
     }
@@ -528,6 +660,9 @@ class LocalStore(private val sql: Sql) {
             append('%')
         }
 
+        /** Quotes a literal substring for FTS5 MATCH (trigram indexes substrings of 3+ Unicode code points). */
+        internal fun ftsPhrase(q: String): String = "\"${q.replace("\"", "\"\"")}\""
+
         private const val BOT_COLS = "id, name, avatar, default_level, created_at, updated_at, encrypted"
 
         /** Reads [BOT_COLS] from a row; [encryptedColumn] is where `encrypted` is when other columns come before it. */
@@ -538,15 +673,43 @@ class LocalStore(private val sql: Sql) {
             )
 
         private const val MESSAGE_COLS =
-            "id, bot_id, title, body, html, data, level, group_key, url, copy_text, icon, open_mode, image, parse_mode, silent, collapse_id, allow_queries, date, read"
+            "id, bot_id, title, body, html, data, level, group_key, url, copy_text, icon, open_mode, image, parse_mode, silent, collapse_id, allow_queries, date, read, starred"
+        private const val JOINED_MESSAGE_COLS =
+            "lm.id, lm.bot_id, lm.title, lm.body, lm.html, lm.data, lm.level, lm.group_key, lm.url, lm.copy_text, lm.icon, lm.open_mode, lm.image, lm.parse_mode, lm.silent, lm.collapse_id, lm.allow_queries, lm.date, lm.read, lm.starred"
+        private const val FTS_MESSAGE_COLS =
+            "m.id, m.bot_id, m.title, m.body, m.html, m.data, m.level, m.group_key, m.url, m.copy_text, m.icon, m.open_mode, m.image, m.parse_mode, m.silent, m.collapse_id, m.allow_queries, m.date, m.read, m.starred"
 
-        private fun readMessage(r: Sql.Row) = StoredMessage(
-            id = r.long(0), botId = r.text(1).orEmpty(), title = r.text(2).orEmpty(), body = r.text(3).orEmpty(),
-            html = r.text(4).orEmpty(), data = r.text(5).orEmpty(), level = r.text(6).orEmpty(),
-            group = r.text(7).orEmpty(), url = r.text(8).orEmpty(), copy = r.text(9).orEmpty(),
-            icon = r.text(10).orEmpty(), open = r.text(11).orEmpty(), image = r.text(12).orEmpty(),
-            parseMode = r.text(13).orEmpty(), silent = r.long(14) != 0L, collapseId = r.text(15).orEmpty(),
-            allowQueries = r.long(16) != 0L, date = r.long(17), read = r.long(18) != 0L,
+        private fun readMessage(r: Sql.Row) = readMessage(r, 0)
+
+        private fun readMessage(r: Sql.Row, offset: Int) = StoredMessage(
+            id = r.long(offset + 0), botId = r.text(offset + 1).orEmpty(), title = r.text(offset + 2).orEmpty(), body = r.text(offset + 3).orEmpty(),
+            html = r.text(offset + 4).orEmpty(), data = r.text(offset + 5).orEmpty(), level = r.text(offset + 6).orEmpty(),
+            group = r.text(offset + 7).orEmpty(), url = r.text(offset + 8).orEmpty(), copy = r.text(offset + 9).orEmpty(),
+            icon = r.text(offset + 10).orEmpty(), open = r.text(offset + 11).orEmpty(), image = r.text(offset + 12).orEmpty(),
+            parseMode = r.text(offset + 13).orEmpty(), silent = r.long(offset + 14) != 0L, collapseId = r.text(offset + 15).orEmpty(),
+            allowQueries = r.long(offset + 16) != 0L, date = r.long(offset + 17), read = r.long(offset + 18) != 0L,
+            starred = r.long(offset + 19) != 0L,
+        )
+
+        private val FTS_SETUP = listOf(
+            "CREATE VIRTUAL TABLE messages_fts USING fts5(title, body, content='messages', content_rowid='id', tokenize='trigram')",
+            """
+            CREATE TRIGGER messages_fts_ai AFTER INSERT ON messages BEGIN
+              INSERT INTO messages_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+            END
+            """.trimIndent(),
+            """
+            CREATE TRIGGER messages_fts_ad AFTER DELETE ON messages BEGIN
+              INSERT INTO messages_fts(messages_fts, rowid, title, body) VALUES('delete', old.id, old.title, old.body);
+            END
+            """.trimIndent(),
+            """
+            CREATE TRIGGER messages_fts_au AFTER UPDATE OF title, body ON messages BEGIN
+              INSERT INTO messages_fts(messages_fts, rowid, title, body) VALUES('delete', old.id, old.title, old.body);
+              INSERT INTO messages_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+            END
+            """.trimIndent(),
+            "INSERT INTO messages_fts(messages_fts) VALUES('rebuild')",
         )
 
         /** Version 1, the same tables as ios/HonkKit/Sources/HonkKit/LocalStore.swift. One statement per entry. */

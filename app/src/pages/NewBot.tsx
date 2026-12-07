@@ -28,9 +28,13 @@ export function NewBot(props: { botId?: string }) {
   const color = signal(look?.kind === "preset" ? look.color : COLORS[0]);
   /** A picked image (`local:<file>`), which wins over the icon and colour until one of them is chosen. */
   const custom = signal(look?.kind === "local" ? editing!.avatar : "");
+  /** Whether the user explicitly picked a preset icon/colour (so an https avatar can be replaced even with the default blue bell). */
+  const pickedPreset = signal(false);
   const customImage = () => (custom() ? localImage(custom()) : null);
+  const previewImage = () => customImage() ?? (!pickedPreset() && look?.kind === "image" ? look.url : null);
   const choose = (set: () => void) => {
     custom.set("");
+    pickedPreset.set(true);
     set();
   };
   const level = signal<Level>(editing?.defaultLevel ?? "active");
@@ -42,8 +46,8 @@ export function NewBot(props: { botId?: string }) {
     busy.set(true);
     try {
       if (editing) {
-        // An https image avatar stays unless a preset was picked.
-        const avatar = custom() || (look?.kind === "image" && icon() === "bell" && color() === COLORS[0] ? editing.avatar : presetAvatar(icon(), color()));
+        // An https image avatar stays unless a preset or local image was explicitly chosen.
+        const avatar = custom() || (!pickedPreset() && look?.kind === "image" ? editing.avatar : presetAvatar(icon(), color()));
         await api.updateBot(editing.id, { name: name().trim(), avatar, defaultLevel: level() });
         await reload();
         nav.pop();
@@ -102,7 +106,7 @@ export function NewBot(props: { botId?: string }) {
       >
         {/* What the bot will look like in the chat list. */}
         <View style={{ alignItems: "center", gap: 10, paddingTop: 20, paddingBottom: 8 }}>
-          <AvatarImage testID="custom-avatar" src={customImage()} size={88} fallback={<Glyph icon={icon()} color={color()} size={88} hairline={p().hairline} />} />
+          <AvatarImage testID="custom-avatar" src={previewImage()} size={88} fallback={<Glyph icon={icon()} color={color()} size={88} hairline={p().hairline} />} />
           <Text style={{ fontSize: 20, fontWeight: "600", color: name().trim() ? p().text : p().hint, numberOfLines: 1 }}>
             {name().trim() || tr("新 Bot")}
           </Text>
@@ -121,11 +125,11 @@ export function NewBot(props: { botId?: string }) {
                     onPress={() => choose(() => icon.set(k()))}
                     style={{
                       width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center",
-                      borderWidth: 2, borderColor: !custom() && icon() === k() ? ring(color(), p()) : "transparent",
+                      borderWidth: 2, borderColor: !previewImage() && icon() === k() ? ring(color(), p()) : "transparent",
                     }}
                   >
                     <If
-                      when={!custom() && icon() === k()}
+                      when={!previewImage() && icon() === k()}
                       else={<Glyph icon={k()} color={p().pill} stroke={p().hint} size={42} />}
                     >
                       <Glyph icon={k()} color={color()} size={42} hairline={p().hairline} />
@@ -169,7 +173,7 @@ export function NewBot(props: { botId?: string }) {
                   onPress={() => choose(() => color.set(c()))}
                   style={{
                     width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center",
-                    borderWidth: 2, borderColor: !custom() && color() === c() ? ring(c(), p()) : "transparent",
+                    borderWidth: 2, borderColor: !previewImage() && color() === c() ? ring(c(), p()) : "transparent",
                   }}
                 >
                   <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: c(), borderWidth: 1, borderColor: p().hairline }} />

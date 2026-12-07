@@ -35,6 +35,8 @@
   <symbol id="i-branch" viewBox="0 0 24 24"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
   <symbol id="i-rocket" viewBox="0 0 24 24"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
 </svg>
 <a class="skip" href="#top"><span class="zh">跳到正文</span><span class="en">Skip to content</span></a>
 
@@ -44,7 +46,7 @@
 
 <div class="nav-shell" data-autohide>
   <nav class="nav" aria-label="Honk">
-    <a class="brand" href="#top"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg>Honk<small>Gateway</small></a>
+    <a class="brand" href="#top"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg>Honk<small><span class="zh">网关</span><span class="en">Gateway</span></small></a>
     <div class="nav-links">
       <a href="#features"><span class="zh">功能</span><span class="en">Features</span></a>
       <a href="#connect"><span class="zh">接入</span><span class="en">Connect</span></a>
@@ -55,10 +57,20 @@
     <div class="nav-cta">
       <button type="button" class="icon-btn lang-btn" aria-label="切换语言 / Switch language"><svg class="i" aria-hidden="true"><use href="#i-lang"/></svg><span class="zh">EN</span><span class="en">中文</span></button>
       <button type="button" class="icon-btn theme-btn" aria-label="切换主题 / Toggle theme"><svg class="i sun" aria-hidden="true"><use href="#i-sun"/></svg><svg class="i moon" aria-hidden="true"><use href="#i-moon"/></svg></button>
-      <a class="btn btn-line nav-docs" href="/docs"><span class="zh">文档</span><span class="en">Docs</span></a>
+      <a class="icon-btn nav-gh" href="https://github.com/evumi/honk" rel="noopener" aria-label="GitHub"><svg class="i fill" aria-hidden="true"><use href="#i-github"/></svg></a>
+      <span class="nav-sep" aria-hidden="true"></span>
       <a class="btn btn-dark" href="https://apps.apple.com/app/id6835855786" rel="noopener"><span class="zh">下载 App</span><span class="en">Get the app</span></a>
+      <button type="button" class="icon-btn nav-menu" aria-label="菜单 / Menu" aria-expanded="false" aria-controls="nav-drawer"><svg class="i i-menu" aria-hidden="true"><use href="#i-menu"/></svg><svg class="i i-close" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
   </nav>
+  <div class="nav-drawer" id="nav-drawer" hidden>
+    <a href="#features"><span class="zh">功能</span><span class="en">Features</span></a>
+    <a href="#connect"><span class="zh">接入</span><span class="en">Connect</span></a>
+    <a href="#journey"><span class="zh">投递</span><span class="en">Delivery</span></a>
+    <a href="#selfhost"><span class="zh">自托管</span><span class="en">Self-host</span></a>
+    <a class="primary" href="/docs"><span class="zh">API 文档</span><span class="en">API docs</span><svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+    <a href="https://github.com/evumi/honk" rel="noopener">GitHub</a>
+  </div>
 </div>
 
 <main id="top">

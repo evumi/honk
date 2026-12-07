@@ -38,14 +38,17 @@ enum FileExchange {
 
     /// Lets the user pick a file; its contents, or nil when they cancel. At most 64 MB.
     static func pickFile() async throws -> Data? {
-        guard let top = topViewController() else { throw ExchangeError.noScreen }
+        guard current == nil else { return nil }
+        guard let top = topViewController(), !top.isBeingDismissed else { throw ExchangeError.noScreen }
         let url: URL? = await withCheckedContinuation { cont in
             let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: true)
             let delegate = PickerDelegate(cont)
             picker.delegate = delegate
             // The picker keeps its delegate weakly: hold it until it answers.
             current = delegate
-            top.present(picker, animated: true)
+            top.present(picker, animated: true) {
+                if picker.presentingViewController == nil { delegate.cancel() }
+            }
         }
         current = nil
         guard let url else { return nil }
@@ -68,6 +71,10 @@ enum FileExchange {
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            cancel()
+        }
+
+        func cancel() {
             cont?.resume(returning: nil)
             cont = nil
         }

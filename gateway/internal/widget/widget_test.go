@@ -138,3 +138,68 @@ func TestCleanLimits(t *testing.T) {
 		t.Errorf("empty: got %q, %v", got, err)
 	}
 }
+
+func TestCleanRejectsSVGStyleChildren(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		bad  []string
+	}{
+		{
+			name: "svg style image tracking pixel",
+			src:  `<svg><style><image href="https://evil.example/t.png"/></style><rect width="1" height="1"/></svg>`,
+			bad:  []string{"evil.example", "<image", "<style"},
+		},
+		{
+			name: "svg style script",
+			src:  `<svg><style><script href="https://evil.example/x.js"/></style></svg>`,
+			bad:  []string{"evil.example", "<script", "<style"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rep, err := Inspect(tc.src)
+			if err != nil {
+				t.Fatalf("Inspect failed: %v", err)
+			}
+			for _, bad := range tc.bad {
+				if strings.Contains(strings.ToLower(rep.HTML), bad) {
+					t.Errorf("sanitized HTML still contains %q: %s", bad, rep.HTML)
+				}
+			}
+			if len(rep.Removed) == 0 {
+				t.Errorf("expected removed items for %s, got none", tc.name)
+			}
+		})
+	}
+}
+
+func TestCleanDepthAndRemovedCap(t *testing.T) {
+	deep := strings.Repeat("<div>", 150) + "ok" + strings.Repeat("</div>", 150)
+	got, err := Clean(deep)
+	if err != nil {
+		t.Fatalf("deep clean failed: %v", err)
+	}
+	if strings.Contains(got, "ok") {
+		// Nodes beyond MaxDepth (128) are dropped safely without recursion overflow.
+		t.Errorf("expected deep leaf beyond MaxDepth to be dropped: len=%d", len(got))
+	}
+
+	var b strings.Builder
+	for i := 0; i < 200; i++ {
+		b.WriteString("<x")
+		b.WriteByte(byte('a' + (i/26)%26))
+		b.WriteByte(byte('a' + i%26))
+		b.WriteString("></x")
+		b.WriteByte(byte('a' + (i/26)%26))
+		b.WriteByte(byte('a' + i%26))
+		b.WriteString(">")
+	}
+	rep, err := Inspect(b.String())
+	if err != nil {
+		t.Fatalf("many unknown tags failed: %v", err)
+	}
+	if len(rep.Removed) > maxRemoved {
+		t.Errorf("removed len = %d, want <= %d", len(rep.Removed), maxRemoved)
+	}
+}

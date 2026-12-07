@@ -1,10 +1,11 @@
 import type { ListRef } from "nsh";
 import { Clipboard, cleanup, computed, Image, List, openUrl, signal, Text, View, effect, safeArea } from "nsh";
 import { AlertDialog, NavPage } from "nsh/base";
-import { Avatar, Badge, EdgeBlur, glass, Icon, TopBar } from "../components";
+import { Avatar, Badge, BAR_H, EdgeBlur, glass, Icon, TopBar } from "../components";
 import { clock, dayLabel, sameDay } from "../format";
 import { api, type Message } from "../host";
-import { chatOf, nav, reload, version } from "../store";
+import { chooseSnooze, isEffectivelyMuted, isSnoozed, snoozeLabel } from "../quiet";
+import { chatOf, nav, reload, snoozeNow, version } from "../store";
 import { palette, type Palette } from "../theme";
 import { tr } from "../i18n";
 import { reuse } from "../stable";
@@ -20,9 +21,13 @@ export function ChatPage(props: { botId: string; messageId?: number }) {
   // bottom), so it opens on the newest message and stays there as messages
   // arrive, natively, however late they load.
   const messages = signal<Message[]>([]);
+  const starredOnly = signal(false);
+  const starredList = signal<Message[] | null>(null);
   const chat = () => chatOf(props.botId);
   let loadingOlder = false;
   let reachedStart = false;
+  let loadingOlderStarred = false;
+  let reachedStarredStart = false;
   let list: ListRef | undefined;
   // Scrolled up away from the newest messages, and how many arrived since.
   const away = signal(false);
@@ -34,56 +39,74 @@ export function ChatPage(props: { botId: string; messageId?: number }) {
 
   // Only the latest load applies: a slow window must not overwrite the newest page after "back to the newest".
   let loadSeq = 0;
+  let alive = true;
+  let anchorTimer: ReturnType<typeof setTimeout> | undefined;
 
   const loadAround = async (id: number, seq: number) => {
-    const window = await api.messagesAround(props.botId, id);
-    if (seq !== loadSeq) return;
-    // Older messages already loaded past the window stay.
-    const floor = window.at(-1)?.id;
-    const older = floor === undefined ? [] : messages().filter((m) => m.id < floor);
-    messages.set(reuse(messages(), [...window, ...older], (m) => String(m.id)));
-    // The window's older half may stop short without the start being near: the first scroll up asks for more.
-    reachedStart = false;
-    const at = messages().findIndex((m) => m.id === id);
-    if (at < 0) {
-      anchor.set(undefined);
-    } else if (!scrolledToAnchor) {
-      scrolledToAnchor = true;
-      // Once the rows are laid out.
-      setTimeout(() => list?.scrollToIndex({ index: at, animated: false, viewPosition: 0.5 }), 60);
+    try {
+      const window = await api.messagesAround(props.botId, id);
+      if (!alive || seq !== loadSeq) return;
+      // Older messages already loaded past the window stay.
+      const floor = window.at(-1)?.id;
+      const older = floor === undefined ? [] : messages().filter((m) => m.id < floor);
+      messages.set(reuse(messages(), [...window, ...older], (m) => String(m.id)));
+      // The window's older half may stop short without the start being near: the first scroll up asks for more.
+      reachedStart = false;
+      const at = messages().findIndex((m) => m.id === id);
+      if (at < 0) {
+        anchor.set(undefined);
+      } else if (!scrolledToAnchor) {
+        scrolledToAnchor = true;
+        // Once the rows are laid out.
+        clearTimeout(anchorTimer);
+        anchorTimer = setTimeout(() => {
+          if (alive) list?.scrollToIndex({ index: at, animated: false, viewPosition: 0.5 });
+        }, 60);
+      }
+      // As below: only when something in the window is unread, so marking read does not loop through the reload.
+      if (!starredOnly() && window.some((m) => !m.read)) await api.markRead(props.botId);
+    } catch (e) {
+      console.error("messagesAround", e);
     }
-    // As below: only when something in the window is unread, so marking read does not loop through the reload.
-    if (window.some((m) => !m.read)) await api.markRead(props.botId);
   };
 
   const load = async () => {
     const seq = ++loadSeq;
     const around = anchor();
     if (around !== undefined) return loadAround(around, seq);
-    const latest = await api.messages(props.botId);
-    if (seq !== loadSeq) return;
-    const newestBefore = messages()[0]?.id;
-    if (away() && newestBefore !== undefined) {
-      const at = latest.findIndex((m) => m.id === newestBefore);
-      if (at > 0) fresh.set(fresh() + at);
+    try {
+      const latest = await api.messages(props.botId);
+      if (!alive || seq !== loadSeq) return;
+      const newestBefore = messages()[0]?.id;
+      if (away() && newestBefore !== undefined) {
+        const at = latest.findIndex((m) => m.id === newestBefore);
+        if (at > 0) fresh.set(fresh() + at);
+        else if (at < 0 && latest.length > 0 && latest[0].id > newestBefore) fresh.set(fresh() + latest.length);
+      }
+      // Older messages already loaded past this page stay.
+      const floor = latest.at(-1)?.id;
+      const older = floor === undefined ? [] : messages().filter((m) => m.id < floor);
+      messages.set(reuse(messages(), [...latest, ...older], (m) => String(m.id)));
+      if (older.length === 0) reachedStart = latest.length < 50;
+      // Only when something is unread: marking read announces a change, which
+      // reloads this page, which would mark read again.
+      if (!starredOnly() && latest.some((m) => !m.read)) await api.markRead(props.botId);
+    } catch (e) {
+      console.error("messages", e);
     }
-    // Older messages already loaded past this page stay.
-    const floor = latest.at(-1)?.id;
-    const older = floor === undefined ? [] : messages().filter((m) => m.id < floor);
-    messages.set(reuse(messages(), [...latest, ...older], (m) => String(m.id)));
-    if (older.length === 0) reachedStart = latest.length < 50;
-    // Only when something is unread: marking read announces a change, which
-    // reloads this page, which would mark read again.
-    if (latest.some((m) => !m.read)) await api.markRead(props.botId);
   };
   const loadOlder = async () => {
     const oldest = messages().at(-1);
     if (loadingOlder || reachedStart || !oldest) return;
     loadingOlder = true;
+    const seq = loadSeq;
     try {
       const older = await api.messages(props.botId, oldest.id);
+      if (!alive || seq !== loadSeq) return;
       reachedStart = older.length < 50;
       messages.set([...messages(), ...older]);
+    } catch (e) {
+      console.error("loadOlder", e);
     } finally {
       loadingOlder = false;
     }
@@ -94,20 +117,75 @@ export function ChatPage(props: { botId: string; messageId?: number }) {
     version();
     void load();
   });
+  let starLoadSeq = 0;
+  const loadOlderStarred = async () => {
+    const oldest = starredList()?.at(-1);
+    if (loadingOlderStarred || reachedStarredStart || !oldest) return;
+    loadingOlderStarred = true;
+    const seq = starLoadSeq;
+    try {
+      const older = await api.starredMessages(props.botId, oldest.id);
+      if (!alive || seq !== starLoadSeq) return;
+      reachedStarredStart = older.length < 50;
+      const prev = starredList() ?? [];
+      const seen = new Set(prev.map((m) => m.id));
+      starredList.set([...prev, ...older.filter((m) => !seen.has(m.id))]);
+    } catch (e) {
+      console.error("loadOlderStarred", e);
+    } finally {
+      loadingOlderStarred = false;
+    }
+  };
+  effect(() => {
+    const on = starredOnly();
+    version();
+    if (!on) {
+      starLoadSeq++;
+      loadingOlderStarred = false;
+      reachedStarredStart = false;
+      starredList.set(null);
+      return;
+    }
+    const seq = ++starLoadSeq;
+    reachedStarredStart = false;
+    void api.starredMessages(props.botId).then(
+      (ms) => {
+        if (!alive || seq !== starLoadSeq) return;
+        const prev = starredList() ?? [];
+        const floor = ms.at(-1)?.id;
+        const older = floor === undefined ? [] : prev.filter((m) => m.id < floor);
+        starredList.set(reuse(prev, [...ms, ...older], (m) => String(m.id)));
+        if (older.length === 0) reachedStarredStart = ms.length < 50;
+      },
+      () => { if (alive && seq === starLoadSeq) starredList.set(null); },
+    );
+  });
   void api.focus(props.botId);
   cleanup(() => {
+    alive = false;
+    loadSeq++;
+    starLoadSeq++;
+    clearTimeout(anchorTimer);
     void api.focus(null);
     void reload();
   });
 
   // Positions count from the bottom (item 0's side) in an inverted list.
   const checkPosition = async () => {
+    if (rows().length === 0) {
+      away.set(false);
+      fresh.set(0);
+      return;
+    }
     const pos = await list?.measureScrollPosition();
     away.set(!!pos && (pos.index > 0 || pos.offset > 60));
     if (!away()) fresh.set(0);
   };
   const jumpToLatest = () => {
     loadSeq++; // drops a window still loading
+    clearTimeout(anchorTimer);
+    const wasStarred = starredOnly();
+    if (wasStarred) starredOnly.set(false);
     if (anchor() !== undefined) {
       // Leaves the window: the effect above loads the newest page.
       anchor.set(undefined);
@@ -115,9 +193,30 @@ export function ChatPage(props: { botId: string; messageId?: number }) {
       reachedStart = false;
     } else {
       list?.scrollToIndex({ index: 0, animated: true });
+      if (wasStarred && messages().some((m) => !m.read)) void api.markRead(props.botId).catch(() => {});
     }
     away.set(false);
     fresh.set(0);
+  };
+  const toggleStarredOnly = () => {
+    const next = !starredOnly();
+    starredOnly.set(next);
+    away.set(false);
+    if (!next && messages().some((m) => !m.read)) {
+      void api.markRead(props.botId).catch(() => {});
+    }
+  };
+  const onDeleted = (id: number) => {
+    messages.set(messages().filter((m) => m.id !== id));
+    const s = starredList();
+    if (s) starredList.set(s.filter((m) => m.id !== id));
+  };
+  const onStarred = (id: number, starred: boolean) => {
+    messages.set(messages().map((m) => (m.id === id ? { ...m, starred } : m)));
+    const s = starredList();
+    if (s) {
+      starredList.set(starred ? s.map((m) => (m.id === id ? { ...m, starred } : m)) : s.filter((m) => m.id !== id));
+    }
   };
 
   // Rows carry whether they start a day, so a row depends on its own item only
@@ -125,7 +224,7 @@ export function ChatPage(props: { botId: string; messageId?: number }) {
   // Unchanged rows keep their object, so the list leaves them alone.
   let rowCache = new Map<string, Row>();
   const rows = computed<Row[]>(() => {
-    const ms = messages();
+    const ms = starredOnly() ? (starredList() ?? messages().filter((m) => m.starred)) : messages();
     const next = new Map<string, Row>();
     const out = ms.map((m, i) => {
       // The older neighbour is the next item.
@@ -140,9 +239,25 @@ export function ChatPage(props: { botId: string; messageId?: number }) {
     return out;
   });
 
+  effect(() => {
+    if (rows().length === 0 && away()) away.set(false);
+  });
+
   const toggleMute = async () => {
-    await api.setMuted(props.botId, !chat()?.muted);
-    await reload();
+    try {
+      const silenced = isEffectivelyMuted(chat(), snoozeNow());
+      await api.setMuted(props.botId, !silenced, 0);
+      await reload();
+    } catch (e) {
+      console.error("setMuted", e);
+    }
+  };
+  const subtitle = () => {
+    const c = chat();
+    const now = snoozeNow();
+    if (c?.muted) return tr("机器人 · 已静音");
+    if (isSnoozed(c, now)) return tr("机器人 · {snooze}", { snooze: snoozeLabel(c!.mutedUntil, now) });
+    return tr("机器人");
   };
 
   return (
@@ -155,12 +270,14 @@ export function ChatPage(props: { botId: string; messageId?: number }) {
           inverted
           ref={(r: ListRef) => (list = r)}
           onScrollEnd={() => void checkPosition()}
-          onLoadMore={() => void loadOlder()}
+          onLoadMore={() => void (starredOnly() ? loadOlderStarred() : loadOlder())}
           style={{ flex: 1 }}
           contentStyle={{ paddingTop: safeArea().top + 60, paddingBottom: safeArea().bottom + 70, paddingLeft: 12, paddingRight: 12, gap: 10 } as never}
           empty={
             <View style={{ alignItems: "center", paddingTop: 200 }}>
-              <Text style={{ fontSize: 15, color: p().hint }}>{tr("还没有消息。用 token 发一条试试。")}</Text>
+              <Text style={{ fontSize: 15, color: p().hint }}>
+                {starredOnly() ? tr("还没有收藏的消息") : tr("还没有消息。用 token 发一条试试。")}
+              </Text>
             </View>
           }
         >
@@ -169,7 +286,7 @@ export function ChatPage(props: { botId: string; messageId?: number }) {
               <If when={r().day}>
                 <DayChip ms={r().m.date} />
               </If>
-              <Bubble message={r().m} p={p()} />
+              <Bubble message={r().m} p={p()} onDeleted={onDeleted} onStarred={onStarred} />
             </View>
           )}
         </List>
@@ -178,11 +295,11 @@ export function ChatPage(props: { botId: string; messageId?: number }) {
           p={p()}
           tint={p().chatWall}
           title={chat()?.bot.name ?? ""}
-          subtitle={chat()?.muted ? tr("机器人 · 已静音") : tr("机器人")}
+          subtitle={subtitle()}
           onBack={() => nav.pop()}
           right={
             <View testID="open-settings" role="button" accessibilityLabel={tr("Bot 设置")} onPress={() => nav.push({ name: "botSettings", botId: props.botId })}>
-              <Avatar avatar={chat()?.bot.avatar ?? ""} size={40} iconScale={0.62} />
+              <Avatar avatar={chat()?.bot.avatar ?? ""} size={BAR_H} iconScale={0.56} />
             </View>
           }
         />
@@ -196,9 +313,9 @@ export function ChatPage(props: { botId: string; messageId?: number }) {
             accessibilityLabel={tr("回到最新消息")}
             onPress={jumpToLatest}
             activeStyle={{ opacity: 0.7 }}
-            style={{ position: "absolute", right: 12, bottom: safeArea().bottom + 70, width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center", ...glass(p()) }}
+            style={{ position: "absolute", right: 16, bottom: safeArea().bottom + 68, width: BAR_H, height: BAR_H, borderRadius: BAR_H / 2, alignItems: "center", justifyContent: "center", ...glass(p(), true) }}
           >
-            <Icon name="down" color={p().text} size={24} weight={2} />
+            <Icon name="down" color={p().text} size={22} weight={2.1} />
             <If when={fresh() > 0}>
               <View style={{ position: "absolute", top: -9, alignSelf: "center" }}>
                 <Badge count={fresh()} p={p()} />
@@ -206,17 +323,28 @@ export function ChatPage(props: { botId: string; messageId?: number }) {
             </If>
           </View>
         </If>
-        {/* One compact glass pill, as a channel's mute button; settings are behind the avatar. */}
-        <View style={{ position: "absolute", left: 0, right: 0, bottom: safeArea().bottom + 10, alignItems: "center", pointerEvents: "box-none" }}>
+        {/* Floating glass pills: mute (long-press for snooze) + starred-only filter. */}
+        <View style={{ position: "absolute", left: 0, right: 0, bottom: safeArea().bottom + 10, flexDirection: "row", gap: 10, justifyContent: "center", alignItems: "center", pointerEvents: "box-none" }}>
           <View
             testID="mute"
             role="button"
             onPress={() => void toggleMute()}
+            onLongPress={() => void chooseSnooze(props.botId, chat())}
             activeStyle={{ opacity: 0.7 }}
-            style={{ height: 46, paddingLeft: 20, paddingRight: 22, borderRadius: 23, flexDirection: "row", gap: 8, alignItems: "center", ...glass(p()) }}
+            style={{ height: BAR_H, paddingLeft: 18, paddingRight: 20, borderRadius: BAR_H / 2, flexDirection: "row", gap: 8, alignItems: "center", ...glass(p(), true) }}
           >
-            <Icon name={chat()?.muted ? "bell" : "bellOff"} color={p().text} size={20} weight={2} />
-            <Text style={{ fontSize: 16, fontWeight: "500", color: p().text }}>{chat()?.muted ? tr("取消静音") : tr("静音通知")}</Text>
+            <Icon name={isEffectivelyMuted(chat(), snoozeNow()) ? "bell" : "bellOff"} color={p().text} size={19} weight={2} />
+            <Text style={{ fontSize: 15, fontWeight: "500", color: p().text }}>{isEffectivelyMuted(chat(), snoozeNow()) ? tr("取消静音") : tr("静音通知")}</Text>
+          </View>
+          <View
+            testID="filter-chat-starred"
+            role="button"
+            accessibilityLabel={tr("仅看收藏")}
+            onPress={toggleStarredOnly}
+            activeStyle={{ opacity: 0.7 }}
+            style={{ width: BAR_H, height: BAR_H, borderRadius: BAR_H / 2, alignItems: "center", justifyContent: "center", ...glass(p(), true) }}
+          >
+            <Icon name="star" color={starredOnly() ? "#f59e0b" : p().text} size={19} weight={2} fill={starredOnly()} />
           </View>
         </View>
       </View>
@@ -245,21 +373,36 @@ function Picture(props: { src: string }) {
   );
 }
 
-function Bubble(props: { message: Message; p: Palette }) {
+function Bubble(props: { message: Message; p: Palette; onDeleted: (id: number) => void; onStarred: (id: number, starred: boolean) => void }) {
   const m = () => props.message;
   const dissolving = signal(false);
   const dust = createDissolve();
   const actions = async () => {
-    const list = [{ id: "copy", label: tr("复制正文") }];
-    if (m().copy) list.push({ id: "copyExtra", label: tr("复制内容") });
-    if (m().url) list.push({ id: "open", label: tr("打开链接") });
+    if (dissolving()) return;
+    const target = m();
+    const list = [
+      { id: "star", label: target.starred ? tr("取消收藏") : tr("收藏消息") },
+      { id: "copy", label: tr("复制正文") },
+    ];
+    if (target.copy) list.push({ id: "copyExtra", label: tr("复制内容") });
+    if (target.url) list.push({ id: "open", label: tr("打开链接") });
     const { action } = await AlertDialog.show({
       presentation: "actionSheet",
       actions: [...list, { id: "delete", label: tr("删除"), role: "destructive" as const }, { id: "cancel", label: tr("取消"), role: "cancel" as const }],
     });
-    if (action === "copy") await Clipboard.writeText(m().body);
-    if (action === "copyExtra") await Clipboard.writeText(m().copy);
-    if (action === "open") await openUrl(m().url).catch(() => {});
+    if (action === "star") {
+      try {
+        const next = !target.starred;
+        await api.setStarred(target.id, next);
+        props.onStarred(target.id, next);
+        await reload();
+      } catch (e) {
+        console.error("setStarred", e);
+      }
+    }
+    if (action === "copy") await Clipboard.writeText(target.body).catch(() => {});
+    if (action === "copyExtra") await Clipboard.writeText(target.copy).catch(() => {});
+    if (action === "open") await openUrl(target.url).catch(() => {});
     if (action === "delete") {
       // Turn to dust first, then delete; the row is recycled afterwards, so reset it.
       dissolving.set(true);
@@ -268,8 +411,11 @@ function Bubble(props: { message: Message; p: Palette }) {
         // list at once and would drop the row before it could dissolve. A failed
         // delete brings the row back.
         await dust.play();
-        await api.deleteMessage(m().id);
+        await api.deleteMessage(target.id);
+        props.onDeleted(target.id);
         await reload();
+      } catch (e) {
+        console.error("deleteMessage", e);
       } finally {
         dissolving.set(false);
         dust.reset();
@@ -305,7 +451,14 @@ function Bubble(props: { message: Message; p: Palette }) {
           <Text style={{ fontSize: 16, fontWeight: "600", color: props.p.text }}>{m().title}</Text>
         </If>
         <MessageBody body={m().body} markdown={m().parseMode === "Markdown"} p={props.p} />
-        <Text style={{ alignSelf: "flex-end", fontSize: 12, color: props.p.hint }}>{clock(m().date)}</Text>
+        <View style={{ alignSelf: "flex-end", flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <If when={m().starred}>
+            <View testID={`star-${m().id}`}>
+              <Icon name="star" color="#f59e0b" size={12} fill />
+            </View>
+          </If>
+          <Text style={{ fontSize: 12, color: props.p.hint }}>{clock(m().date)}</Text>
+        </View>
       </View>
     </View>
     </Dissolve>

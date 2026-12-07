@@ -74,8 +74,49 @@ function f(s: string, ctx: Ctx): string {
 
 // MARK: CSS values
 
+function replaceVarsOnce(v: string, ctx: Ctx): string {
+  let out = "";
+  let i = 0;
+  while (i < v.length) {
+    const start = v.indexOf("var(", i);
+    if (start < 0) {
+      out += v.slice(i);
+      break;
+    }
+    out += v.slice(i, start);
+    let depth = 1;
+    let j = start + 4;
+    while (j < v.length && depth > 0) {
+      if (v[j] === "(") depth++;
+      else if (v[j] === ")") depth--;
+      j++;
+    }
+    if (depth !== 0) {
+      out += v.slice(start);
+      break;
+    }
+    const inner = v.slice(start + 4, j - 1);
+    const comma = inner.indexOf(",");
+    const name = (comma < 0 ? inner : inner.slice(0, comma)).trim();
+    const fallback = comma < 0 ? "" : inner.slice(comma + 1).trim();
+    if (/^--[\w-]+$/.test(name)) {
+      const hit = ctx.vars[name];
+      out += hit !== undefined ? hit : fallback;
+    } else {
+      out += v.slice(start, j);
+    }
+    i = j;
+  }
+  return out;
+}
+
 function resolveVars(v: string, ctx: Ctx): string {
-  let out = v.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^)]*))?\)/g, (_, name: string, fallback?: string) => ctx.vars[name] ?? fallback?.trim() ?? "");
+  let out = v;
+  for (let pass = 0; pass < 4 && out.includes("var("); pass++) {
+    const next = replaceVarsOnce(out, ctx);
+    if (next === out) break;
+    out = next;
+  }
   if (out.includes("light-dark(")) {
     out = out.replace(/light-dark\(\s*((?:[^,()]|\([^()]*\))+?)\s*,\s*((?:[^,()]|\([^()]*\))+?)\s*\)/g, (_, light: string, dark: string) => (ctx.scheme === "dark" ? dark : light));
   }
@@ -124,8 +165,16 @@ function mapStyle(css: Record<string, string>, ctx: Ctx): { box: Style; text: St
         if (!Number.isNaN(n)) set("flex", n);
         break;
       }
-      case "flex-grow": set("flexGrow", parseFloat(v)); break;
-      case "flex-shrink": set("flexShrink", parseFloat(v)); break;
+      case "flex-grow": {
+        const n = parseFloat(v);
+        if (!Number.isNaN(n)) set("flexGrow", n);
+        break;
+      }
+      case "flex-shrink": {
+        const n = parseFloat(v);
+        if (!Number.isNaN(n)) set("flexShrink", n);
+        break;
+      }
       case "align-items": set("alignItems", v); break;
       case "align-self": set("alignSelf", v); break;
       case "justify-content": set("justifyContent", v); break;
@@ -178,7 +227,11 @@ function mapStyle(css: Record<string, string>, ctx: Ctx): { box: Style; text: St
         if (color) set(`border${cap}Color`, color);
         break;
       }
-      case "opacity": set("opacity", parseFloat(v)); break;
+      case "opacity": {
+        const n = parseFloat(v);
+        if (!Number.isNaN(n)) set("opacity", n);
+        break;
+      }
       case "overflow": set("overflow", v === "visible" ? "visible" : "hidden"); break;
       case "box-shadow": set("boxShadow", v); break;
       case "position": if (v === "relative" || v === "absolute") set("position", v); break;

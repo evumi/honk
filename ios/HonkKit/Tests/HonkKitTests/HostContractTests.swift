@@ -40,12 +40,14 @@ private func message(_ j: JSON) -> StoredMessage {
                   level: j["level"] as! String, group: j["group"] as! String, url: j["url"] as! String,
                   copy: j["copy"] as! String, icon: j["icon"] as! String, open: j["open"] as! String, image: j["image"] as! String,
                   parseMode: j["parseMode"] as! String, silent: j["silent"] as! Bool, collapseID: j["collapseId"] as! String,
-                  allowQueries: j["allowQueries"] as! Bool, date: (j["date"] as! NSNumber).int64Value, read: j["read"] as! Bool)
+                  allowQueries: j["allowQueries"] as! Bool, date: (j["date"] as! NSNumber).int64Value, read: j["read"] as! Bool,
+                  starred: j["starred"] as! Bool)
 }
 
 private func chat(_ j: JSON) -> ChatSummary {
     ChatSummary(bot: bot(j["bot"] as! JSON), muted: j["muted"] as! Bool, pinned: j["pinned"] as! Bool,
-                last: (j["last"] as? JSON).map(message), unread: (j["unread"] as! NSNumber).intValue)
+                last: (j["last"] as? JSON).map(message), unread: (j["unread"] as! NSNumber).intValue,
+                mutedUntil: (j["mutedUntil"] as! NSNumber).int64Value)
 }
 
 @Suite struct HostContractTests {
@@ -122,6 +124,18 @@ private func chat(_ j: JSON) -> ChatSummary {
             let list = s["result"] as! [JSON]
             #expect(try canon(list.map { HostJSON.message(message($0)) }) == canon(list))
         }
+        for s in try results("honk.messages.starred") {
+            let list = s["result"] as! [JSON]
+            #expect(try canon(list.map { HostJSON.message(message($0)) }) == canon(list))
+        }
+        for name in ["honk.dnd.get", "honk.dnd.set"] {
+            for s in try results(name) {
+                let r = s["result"] as! JSON
+                let q = QuietHours(enabled: r["enabled"] as! Bool, start: (r["start"] as! NSNumber).intValue,
+                                   end: (r["end"] as! NSNumber).intValue, allowTimeSensitive: r["allowTimeSensitive"] as! Bool)
+                #expect(try canon(HostJSON.quietHours(q)) == canon(r))
+            }
+        }
         for s in try results("honk.export") {
             let r = s["result"] as! JSON
             #expect(try canon(HostJSON.exportResult(count: (r["count"] as! NSNumber).intValue, shared: r["shared"] as! Bool)) == canon(r))
@@ -193,5 +207,20 @@ private func chat(_ j: JSON) -> ChatSummary {
         #expect(try canon(HostJSON.incomingEvent(botID: incoming[0]["botId"] as! String, messageID: (incoming[0]["messageId"] as! NSNumber).int64Value)) == canon(incoming[0]))
         let card = (events["honk.card.changed"] as! JSON)["samples"] as! [JSON]
         #expect(try canon(HostJSON.cardChangedEvent(key: card[0]["key"] as! String, result: card[0]["result"] as! String)) == canon(card[0]))
+    }
+
+    @Test func callArgsTypesAndLimitClamping() throws {
+        // CFBoolean is not confused with Int64 and integer NSNumber is not confused with Bool.
+        #expect(CallArgs(["flag": 1]).bool("flag") == nil)
+        #expect(CallArgs(["flag": 0]).bool("flag") == nil)
+        #expect(CallArgs(["flag": true]).bool("flag") == true)
+        #expect(CallArgs(["n": true]).int("n") == nil)
+        #expect(CallArgs(["n": false]).int("n") == nil)
+
+        // Limit arguments clamp cleanly to 0...500 without overflowing.
+        #expect(try HostArgs.Messages(CallArgs(["botId": "b1", "limit": -5])).limit == 0)
+        #expect(try HostArgs.Messages(CallArgs(["botId": "b1", "limit": Int64.max])).limit == 500)
+        #expect(HostArgs.StarredMessages(CallArgs(["limit": -10])).limit == 0)
+        #expect(HostArgs.StarredMessages(CallArgs(["limit": 9999])).limit == 500)
     }
 }

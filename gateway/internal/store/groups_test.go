@@ -339,7 +339,7 @@ func TestMigrateV3Groups(t *testing.T) {
 	}
 	var v int
 	s.db.QueryRow(`PRAGMA user_version`).Scan(&v)
-	if v != 8 {
+	if v != 9 {
 		t.Errorf("user_version = %d", v)
 	}
 }

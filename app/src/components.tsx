@@ -30,41 +30,56 @@ export const UI_ICONS: Record<string, string> = {
   trash: "M3 6h18 M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2 M10 11v6 M14 11v6",
   plus: "M12 5v14 M5 12h14",
   key: "M2.59 17.41A2 2 0 0 0 2 18.83V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.17a2 2 0 0 0 1.41-.59l.82-.81a6.5 6.5 0 1 0-4-4z M16.5 7a.5.5 0 1 0 0 1a.5.5 0 1 0 0-1z",
+  bubble: "M12 3.5c-5 0-9 3.4-9 7.6 0 2.3 1.2 4.4 3.1 5.8L5.5 20.5l4.1-2.1c.8.2 1.6.3 2.4.3 5 0 9-3.4 9-7.6S17 3.5 12 3.5z",
+  gear: "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
+  search: "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z M20 20l-4-4",
+  star: "M12 3l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.8 6.2 20.9l1.1-6.5-4.7-4.6 6.5-.9z",
+  moon: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z",
 };
 
-/** A bare stroked icon from `UI_ICONS` (or `ICONS`). */
-export function Icon(props: { name: string; color: string; size: number; weight?: number }) {
+/** A bare icon from `UI_ICONS` (or `ICONS`), stroked or filled on a 24-unit grid. */
+export function Icon(props: { name: string; color: string; size: number; weight?: number; fill?: boolean }) {
   return (
     <Canvas
       style={{ width: props.size, height: props.size }}
       draw={(cx, size) => {
         const scale = size.width / 24;
+        cx.save();
         cx.scale(scale, scale);
-        cx.strokeStyle = props.color;
-        cx.lineWidth = props.weight ?? 2;
-        cx.lineCap = "round";
-        cx.lineJoin = "round";
-        cx.stroke(new Path2D(UI_ICONS[props.name] ?? ICONS[props.name] ?? ""));
+        const path = new Path2D(UI_ICONS[props.name] ?? ICONS[props.name] ?? "");
+        if (props.fill) {
+          cx.fillStyle = props.color;
+          cx.fill(path);
+        } else {
+          cx.strokeStyle = props.color;
+          cx.lineWidth = props.weight ?? 2;
+          cx.lineCap = "round";
+          cx.lineJoin = "round";
+          cx.stroke(path);
+        }
+        cx.restore();
       }}
     />
   );
 }
 
 /** The shadow under floating glass controls. */
-export const FLOAT_SHADOW = "0 4px 16px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.06)";
+export const FLOAT_SHADOW = "0 4px 16px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.05)";
+const ELEVATED_SHADOW = "0 8px 28px rgba(0,0,0,0.12), 0 2px 6px rgba(0,0,0,0.06)";
 
 /** The size of the floating bar's controls (back button, title pill, avatar). */
-export const BAR_H = 46;
+export const BAR_H = 44;
 
 /**
  * A floating glass control's surface: Liquid Glass on iOS 26 and later, a
- * translucent blur before that.
+ * translucent blur before that. `elevated` adds deeper lift for bottom bars
+ * while preserving the specular top rim.
  */
-export function glass(p: Palette) {
+export function glass(p: Palette, elevated = false) {
   return {
-    backgroundColor: p.glass, backdropFilter: "blur(14px) saturate(1.5)", glassEffect: "regular" as const,
+    backgroundColor: p.glass, backdropFilter: "blur(16px) saturate(1.6)", glassEffect: "regular" as const,
     // A bright rim on top, as light catches the edge of glass.
-    boxShadow: `inset 0 1px 0 ${p.glassRim}, ${FLOAT_SHADOW}`, borderWidth: 0.5, borderColor: p.hairline,
+    boxShadow: `inset 0 1px 0 ${p.glassRim}, ${elevated ? ELEVATED_SHADOW : FLOAT_SHADOW}`, borderWidth: 0.5, borderColor: p.hairline,
   };
 }
 
@@ -119,65 +134,88 @@ export function EdgeBlur(props: { edge: "top" | "bottom"; height: number; tint?:
 }
 
 /**
- * The floating navigation of a page (the app draws its own, as in the
- * design): a round glass back button, the title in a glass pill, and an
- * optional item on the right (an avatar), over a blurred top edge.
+ * The floating navigation of a page: a round glass back button (or custom left
+ * control), a compact centered glass title pill hugging its text, and an
+ * optional right avatar or text action, over a progressive blurred top edge.
  */
 export interface BarAction { label: string; onPress: () => void; testID?: string }
 
 export function TopBar(props: {
   /** The page's background, washed in lightly behind the bar. */
   tint?: string;
-  p: Palette; title?: string; subtitle?: string; onBack?: () => void; right?: JSX.Element; action?: BarAction; testID?: string;
+  p: Palette; title?: string; subtitle?: string; onBack?: () => void; left?: JSX.Element; right?: JSX.Element; action?: BarAction; testID?: string;
 }) {
+  const barHeight = () => safeArea().top + BAR_H + 28;
+  // Keep left and right slot widths symmetric when a wide pill sits on one side, so the title pill stays centered.
+  const sideWidth = () => ((props.action || props.left) && props.title ? 74 : BAR_H);
   return (
-    <View style={{ position: "absolute", left: 0, right: 0, top: 0, height: safeArea().top + BAR_H + 26, pointerEvents: "box-none" }}>
-      <EdgeBlur edge="top" height={safeArea().top + BAR_H + 30} tint={props.tint} />
+    <View style={{ position: "absolute", left: 0, right: 0, top: 0, height: barHeight(), pointerEvents: "box-none" }}>
+      <EdgeBlur edge="top" height={barHeight()} tint={props.tint} />
       <View
         testID={props.testID}
-        style={{ position: "absolute", left: 12, right: 12, top: safeArea().top + 2, flexDirection: "row", alignItems: "center", gap: 10 }}
+        style={{ position: "absolute", left: 16, right: 16, top: safeArea().top + 4, height: BAR_H, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}
       >
-        <If when={props.onBack} else={<View style={{ width: BAR_H }} />}>
-          <View
-            testID="back"
-            role="button"
-            accessibilityLabel={tr("返回")}
-            onPress={() => props.onBack?.()}
-            activeStyle={{ opacity: 0.7 }}
-            style={{ width: BAR_H, height: BAR_H, borderRadius: BAR_H / 2, alignItems: "center", justifyContent: "center", ...glass(props.p) }}
-          >
-            <Icon name="back" color={props.p.text} size={28} weight={2} />
-          </View>
-        </If>
-        <If when={props.title} else={<View style={{ flex: 1 }} />}>
-          <View style={{ flex: 1, height: BAR_H, borderRadius: BAR_H / 2, alignItems: "center", justifyContent: "center", paddingLeft: 14, paddingRight: 14, ...glass(props.p) }}>
-            <Text style={{ fontSize: 17, lineHeight: 21, fontWeight: "600", color: props.p.text, numberOfLines: 1 }}>{props.title}</Text>
-            <If when={props.subtitle}>
-              <Text style={{ fontSize: 13, lineHeight: 16, color: props.p.hint, numberOfLines: 1 }}>{props.subtitle}</Text>
-            </If>
-          </View>
-        </If>
-        <If
-          when={props.action}
-          else={
-            <If when={props.right} else={<View style={{ width: BAR_H }} />}>
-              {/* A glass ring around the avatar, as the other controls. */}
-              <View style={{ width: BAR_H, height: BAR_H, borderRadius: BAR_H / 2, padding: 3, ...glass(props.p) }}>{props.right}</View>
-            </If>
-          }
-        >
-          {(a) => (
+        <View style={{ minWidth: sideWidth(), alignItems: "flex-start" }}>
+          <If when={props.onBack} else={props.left}>
             <View
-              testID={a().testID}
+              testID="back"
               role="button"
-              onPress={() => a().onPress()}
-              activeStyle={{ opacity: 0.7 }}
-              style={{ height: BAR_H, minWidth: BAR_H, paddingLeft: 18, paddingRight: 18, borderRadius: BAR_H / 2, alignItems: "center", justifyContent: "center", ...glass(props.p) }}
+              accessibilityLabel={tr("返回")}
+              onPress={() => props.onBack?.()}
+              activeStyle={{ opacity: 0.75, scale: 0.93 }}
+              style={{ width: BAR_H, height: BAR_H, borderRadius: BAR_H / 2, alignItems: "center", justifyContent: "center", ...glass(props.p) }}
             >
-              <Text style={{ fontSize: 17, color: props.p.text }}>{a().label}</Text>
+              <Icon name="back" color={props.p.text} size={22} weight={2.1} />
             </View>
-          )}
-        </If>
+          </If>
+        </View>
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+          <If when={props.title}>
+            <View
+              style={{
+                maxWidth: "100%", height: BAR_H, borderRadius: BAR_H / 2,
+                paddingLeft: 18, paddingRight: 18, alignItems: "center", justifyContent: "center",
+                ...glass(props.p),
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: props.subtitle ? 15 : 16, lineHeight: props.subtitle ? 19 : 20,
+                  fontWeight: "600", color: props.p.text, numberOfLines: 1,
+                }}
+              >
+                {props.title}
+              </Text>
+              <If when={props.subtitle}>
+                <Text style={{ fontSize: 11.5, lineHeight: 14, color: props.p.hint, numberOfLines: 1 }}>{props.subtitle}</Text>
+              </If>
+            </View>
+          </If>
+        </View>
+        <View style={{ minWidth: sideWidth(), alignItems: "flex-end" }}>
+          <If
+            when={props.action}
+            else={
+              <If when={props.right}>
+                <View style={{ width: BAR_H, height: BAR_H, borderRadius: BAR_H / 2, alignItems: "center", justifyContent: "center", boxShadow: FLOAT_SHADOW }}>
+                  {props.right}
+                </View>
+              </If>
+            }
+          >
+            {(a) => (
+              <View
+                testID={a().testID}
+                role="button"
+                onPress={() => a().onPress()}
+                activeStyle={{ opacity: 0.75, scale: 0.95 }}
+                style={{ height: BAR_H, minWidth: BAR_H, paddingLeft: 16, paddingRight: 16, borderRadius: BAR_H / 2, alignItems: "center", justifyContent: "center", ...glass(props.p) }}
+              >
+                <Text style={{ fontSize: 15, fontWeight: "600", color: props.p.text }}>{a().label}</Text>
+              </View>
+            )}
+          </If>
+        </View>
       </View>
     </View>
   );
@@ -237,6 +275,11 @@ export function rememberLocalImage(avatar: string, url: string) {
 
 /** Image sources that failed to load; their avatars fall back to the glyph. */
 const broken = signal<Record<string, true>>({});
+
+/** Clears failed remote avatar entries (e.g. on pull-to-refresh) so transient network errors can recover. */
+export function clearBrokenAvatars() {
+  if (Object.keys(broken()).length > 0) broken.set({});
+}
 
 /** An avatar image that falls back to `fallback` when it cannot be shown. */
 export function AvatarImage(props: { src: string | null; size: number; fallback: JSX.Element; testID?: string }) {
@@ -298,16 +341,18 @@ export function Glyph(props: { icon: string; color: string; size: number; stroke
   );
 }
 
-/** A count in a pill; grey when muted. */
-export function Badge(props: { count: number; muted?: boolean; p: Palette }) {
+/** A count in a pill; grey when muted. `sm` fits compactly over a tab icon. */
+export function Badge(props: { count: number; muted?: boolean; p: Palette; size?: "sm" | "md" }) {
+  const sm = props.size === "sm";
+  const h = sm ? 18 : 22;
   return (
     <View
       style={{
-        minWidth: 22, height: 22, paddingLeft: 7, paddingRight: 7, borderRadius: 11,
+        minWidth: h, height: h, paddingLeft: sm ? 5 : 7, paddingRight: sm ? 5 : 7, borderRadius: h / 2,
         backgroundColor: props.muted ? "#8e8e93" : props.p.accent, alignItems: "center", justifyContent: "center",
       }}
     >
-      <Text style={{ color: "#ffffff", fontSize: 13, fontWeight: "600" }}>{badgeText(props.count)}</Text>
+      <Text style={{ color: "#ffffff", fontSize: sm ? 11 : 13, fontWeight: "600" }}>{badgeText(props.count)}</Text>
     </View>
   );
 }
@@ -379,7 +424,7 @@ export function FormBody(props: {
       <Scroll
         style={{ flex: 1 }}
         contentStyle={{
-          paddingTop: safeArea().top + (bar() ? 60 : 16),
+          paddingTop: safeArea().top + (bar() ? BAR_H + 18 : 16),
           paddingBottom: props.footer ? 16 : bottom() + 24,
         }}
         keyboardDismissMode="interactive"

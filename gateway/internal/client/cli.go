@@ -37,6 +37,7 @@ Usage:
   honk delete [flags]                 delete a message (--id or --message-id)
   honk me                             show the bot behind the token
   honk preview card.html [flags]      send a card; with --watch, again on every save
+  honk mcp [flags]                    run an MCP stdio server (notify & interactive phone approvals)
   honk version                        print the version
 
 Connection (all commands except serve):
@@ -87,6 +88,8 @@ func Run(ctx context.Context, args []string, io IO) int {
 		err = cmdMe(ctx, rest, io)
 	case "preview":
 		err = cmdPreview(ctx, rest, io)
+	case "mcp":
+		err = cmdMCP(ctx, rest, io)
 	default:
 		fmt.Fprintf(io.Stderr, "honk: unknown command %q\n\n%s", cmd, Usage)
 		return 2

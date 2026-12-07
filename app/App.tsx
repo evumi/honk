@@ -1,4 +1,4 @@
-import { mount, View } from "nsh";
+import { cleanup, mount, View } from "nsh";
 import { NavStack } from "nsh/base";
 import { AddDevicePage } from "./src/pages/AddDevice";
 import { BotCreated } from "./src/pages/BotCreated";
@@ -18,11 +18,13 @@ import { palette } from "./src/theme";
 const MAX_WIDTH = 600;
 
 function App() {
-  start();
-  on("honk.incoming", (payload) => {
-    const d = payload as { botId?: unknown; messageId?: unknown } | null;
-    if (d?.botId != null && typeof d.messageId === "number") void incoming(String(d.botId), d.messageId);
-  });
+  cleanup(start());
+  cleanup(
+    on("honk.incoming", (payload) => {
+      const d = payload as { botId?: unknown; messageId?: unknown } | null;
+      if (d?.botId != null && typeof d.messageId === "number") void incoming(String(d.botId), d.messageId);
+    }),
+  );
   // Only now may the host hold back system banners in favour of ours.
   void listenIncoming();
   return (

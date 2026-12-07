@@ -87,6 +87,7 @@ func (s *Server) Close() {
 	close(q.jobs)
 	q.mu.Unlock()
 	q.workers.Wait()
+	s.queries.Wait()
 }
 
 // enqueue adds a job without blocking; a full queue drops it.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -163,15 +164,23 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) {
 // ?all=true the whole group goes: every device, bot and queued message.
 func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request) {
 	d := device(r)
+	bots, _ := s.store.ListBots(r.Context(), d.OwnerID)
+	var groupGone bool
 	var err error
 	if v := r.URL.Query().Get("all"); v == "true" || v == "1" {
 		err = s.store.DeleteOwner(r.Context(), d.OwnerID)
+		groupGone = err == nil
 	} else {
-		_, err = s.store.DeleteDevice(r.Context(), d.ID)
+		groupGone, err = s.store.DeleteDevice(r.Context(), d.ID)
 	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if groupGone {
+		for _, b := range bots {
+			s.forgetBot(b.ID)
+		}
 	}
 	ok(w, true)
 }
@@ -214,9 +223,16 @@ func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, errNotFound)
 		return
 	}
-	if _, err := s.store.DeleteDevice(r.Context(), id); err != nil {
+	bots, _ := s.store.ListBots(r.Context(), me.OwnerID)
+	groupGone, err := s.store.DeleteDevice(r.Context(), id)
+	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if groupGone {
+		for _, b := range bots {
+			s.forgetBot(b.ID)
+		}
 	}
 	ok(w, true)
 }
@@ -285,14 +301,11 @@ func (s *Server) createBot(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if n, err := s.store.CountBots(r.Context(), device(r).OwnerID); err != nil {
-		s.fail(w, r, err)
-		return
-	} else if n >= s.opts.MaxBotsPerDevice {
+	b, token, err := s.store.CreateBotCapped(r.Context(), device(r), in.Name, in.Avatar, in.DefaultLevel, s.opts.MaxBotsPerDevice)
+	if errors.Is(err, store.ErrTooManyBots) {
 		s.fail(w, r, badRequest(fmt.Sprintf("a device group can have at most %d bots", s.opts.MaxBotsPerDevice)))
 		return
 	}
-	b, token, err := s.store.CreateBot(r.Context(), device(r), in.Name, in.Avatar, in.DefaultLevel)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -366,6 +379,7 @@ func (s *Server) resetBotToken(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		var token string
 		if token, err = s.store.ResetBotToken(r.Context(), device(r).OwnerID, id); err == nil {
+			s.hub.clear(id)
 			ok(w, map[string]any{"token": token})
 			return
 		}

@@ -53,14 +53,28 @@ export interface Message {
   /** Unix milliseconds. */
   date: number;
   read: boolean;
+  starred: boolean;
 }
 
 export interface Chat {
   bot: Bot;
   muted: boolean;
+  /** Unix milliseconds until which the bot is snoozed; 0 when not snoozed. */
+  mutedUntil: number;
   pinned: boolean;
   unread: number;
   last: Message | null;
+}
+
+/** Device-local quiet hours (night Do Not Disturb). */
+export interface QuietHours {
+  enabled: boolean;
+  /** Minutes since midnight in local time (0..1439). */
+  start: number;
+  /** Minutes since midnight in local time (0..1439). */
+  end: number;
+  /** Whether `timeSensitive` notifications still break through during quiet hours. */
+  allowTimeSensitive: boolean;
 }
 
 export interface Status {
@@ -195,8 +209,13 @@ export const api = {
   messages: (botId: BotId, before?: number) => call<Message[]>("honk.messages", { botId, before, limit: 50 }),
   /** A window of a chat around one message (a search result), newest first: about 25 newer and 25 older. */
   messagesAround: (botId: BotId, around: number) => call<Message[]>("honk.messages", { botId, around, limit: 50 }),
+  /** Starred messages (all chats when `botId` is omitted), newest first, 50 at a time. */
+  starredMessages: (botId?: BotId, before?: number) =>
+    call<Message[]>("honk.messages.starred", botId === undefined && before === undefined ? null : { botId, before, limit: 50 }),
   /** Messages of every chat whose title or body contains `query`, newest first, 50 at a time (`before`: the last id of the page before). */
   search: (query: string, before?: number) => call<Message[]>("honk.search", { query, before }),
+  dnd: () => call<QuietHours>("honk.dnd.get"),
+  setDnd: (q: QuietHours) => call<QuietHours>("honk.dnd.set", q),
   retention: () => call<Retention>("honk.retention.get"),
   /** Keeps messages that long and deletes the older ones at once; resolves with the stored value. */
   setRetention: (days: Retention) => call<Retention>("honk.retention.set", { days }),
@@ -232,8 +251,10 @@ export const api = {
     /** A new key: senders must switch to it; messages already received stay readable. */
     resetKey: (botId: BotId) => call<string>("honk.bot.encryption.resetKey", { botId }),
   },
-  setMuted: (botId: BotId, muted: boolean) => call<boolean>("honk.bot.setMuted", { botId, muted }),
+  setMuted: (botId: BotId, muted: boolean, until?: number) =>
+    call<boolean>("honk.bot.setMuted", until !== undefined ? { botId, muted, until } : { botId, muted }),
   setPinned: (botId: BotId, pinned: boolean) => call<boolean>("honk.bot.setPinned", { botId, pinned }),
+  setStarred: (messageId: number, starred: boolean) => call<boolean>("honk.message.setStarred", { messageId, starred }),
   deleteMessage: (messageId: number) => call<boolean>("honk.message.delete", { messageId }),
   clearChat: (botId: BotId) => call<boolean>("honk.chat.clear", { botId }),
   /**

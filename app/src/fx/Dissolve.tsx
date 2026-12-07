@@ -104,15 +104,14 @@ export function createDissolve(): { progress: AnimatedValue; play: () => Promise
  * Rows stay plain Views until then, so a long list pays nothing for it.
  */
 export function Dissolve(props: { active: boolean; progress: AnimatedValue; children: JSX.Element; style?: Record<string, unknown> }) {
-  const style = props.style ?? {};
   if (!shadersAvailable()) {
     const opacity = props.progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
     const scale = props.progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0.92] });
-    return <View style={{ ...style, opacity: opacity as never, scale: scale as never } as never}>{props.children}</View>;
+    return <View style={{ ...(props.style ?? {}), opacity: opacity as never, scale: scale as never } as never}>{props.children}</View>;
   }
   return (
-    <If when={props.active} else={<View style={style as never}>{props.children}</View>}>
-      <ShaderEffect source={WGSL} progress={props.progress} maxSampleOffset={REACH} style={style as never}>
+    <If when={props.active} else={<View style={(props.style ?? {}) as never}>{props.children}</View>}>
+      <ShaderEffect source={WGSL} progress={props.progress} maxSampleOffset={REACH} style={(props.style ?? {}) as never}>
         {props.children}
       </ShaderEffect>
     </If>

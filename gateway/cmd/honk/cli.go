@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"syscall"
 
 	"github.com/evumi/honk/gateway/internal/client"
 )
@@ -20,7 +21,7 @@ func cli(args []string) (handled bool, code int) {
 		fmt.Println("honk " + version)
 		return true, 0
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	st, _ := os.Stdin.Stat()
 	return true, client.Run(ctx, args, client.IO{

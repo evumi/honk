@@ -65,12 +65,14 @@ class HostContractTest {
             s("url"), s("copy"), s("icon"), s("open"), s("image"), s("parseMode"), j.getValue("silent").jsonPrimitive.boolean,
             s("collapseId"), j.getValue("date").jsonPrimitive.long, j.getValue("read").jsonPrimitive.boolean,
             allowQueries = j.getValue("allowQueries").jsonPrimitive.boolean,
+            starred = j.getValue("starred").jsonPrimitive.boolean,
         )
     }
 
     private fun chat(j: JsonObject) = ChatSummary(
         bot(j.getValue("bot").jsonObject), j.getValue("muted").jsonPrimitive.boolean, j.getValue("pinned").jsonPrimitive.boolean,
         (j.getValue("last") as? JsonObject)?.let(::message), j.getValue("unread").jsonPrimitive.long.toInt(),
+        mutedUntil = j.getValue("mutedUntil").jsonPrimitive.long,
     )
 
     @Test fun everySampleArgumentIsAccepted() {
@@ -133,6 +135,20 @@ class HostContractTest {
         for (s in samples("honk.search")) {
             val list = s.getValue("result").jsonArray
             assertEquals(list, json(list.map { HostJson.message(message(it.jsonObject)) }))
+        }
+        for (s in samples("honk.messages.starred")) {
+            val list = s.getValue("result").jsonArray
+            assertEquals(list, json(list.map { HostJson.message(message(it.jsonObject)) }))
+        }
+        for (name in listOf("honk.dnd.get", "honk.dnd.set")) for (s in samples(name)) {
+            val r = s.getValue("result").jsonObject
+            val q = QuietHours(
+                r.getValue("enabled").jsonPrimitive.boolean,
+                r.getValue("start").jsonPrimitive.long.toInt(),
+                r.getValue("end").jsonPrimitive.long.toInt(),
+                r.getValue("allowTimeSensitive").jsonPrimitive.boolean,
+            )
+            assertEquals(r, json(HostJson.quietHours(q)))
         }
         for (s in samples("honk.export")) {
             val r = s.getValue("result").jsonObject
@@ -207,5 +223,12 @@ class HostContractTest {
         assertEquals(incoming, json(HostJson.incomingEvent(incoming.getValue("botId").jsonPrimitive.content, incoming.getValue("messageId").jsonPrimitive.long)))
         val card = sample("honk.card.changed")
         assertEquals(card, json(HostJson.cardChangedEvent(card.getValue("key").jsonPrimitive.content, card.getValue("result").jsonPrimitive.content)))
+    }
+
+    @Test fun limitClamping() {
+        assertEquals(0, HostArgs.Messages(Args(mapOf("botId" to "b1", "limit" to -5L))).limit)
+        assertEquals(500, HostArgs.Messages(Args(mapOf("botId" to "b1", "limit" to Long.MAX_VALUE))).limit)
+        assertEquals(0, HostArgs.StarredMessages(Args(mapOf("limit" to -10L))).limit)
+        assertEquals(500, HostArgs.StarredMessages(Args(mapOf("limit" to 9999L))).limit)
     }
 }

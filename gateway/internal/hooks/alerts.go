@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"html"
 	"net/url"
 	"strings"
 )
@@ -148,7 +147,11 @@ func alerts(r Request, prefix string) (url.Values, error) {
 
 func alertID(prefix string, p alertPayload) string {
 	if prefix == "gf-" && len(p.Alerts) == 1 && p.Alerts[0].Fingerprint != "" {
-		return trunc(prefix+p.Alerts[0].Fingerprint, 128)
+		full := prefix + p.Alerts[0].Fingerprint
+		if len(full) <= 128 {
+			return full
+		}
+		return stableID("gf", p.Alerts[0].Fingerprint)
 	}
 	if p.GroupKey == "" {
 		return ""
@@ -165,19 +168,12 @@ func StatusCard(resolved bool, firing int, title string, items []string, link st
 	if resolved {
 		color, label = "#12b76a", "RESOLVED"
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, `<div style="padding:12px"><span style="display:inline-block;padding:2px 10px;border-radius:999px;background:%s;color:#fff;font-size:12px;font-weight:600">%s</span>`, color, label)
-	fmt.Fprintf(&b, `<h3 style="margin:8px 0 4px">%s</h3>`, html.EscapeString(trunc(title, 120)))
-	if len(items) > 0 {
-		b.WriteString(`<ul style="margin:0;padding-left:18px">`)
-		for _, it := range items {
-			fmt.Fprintf(&b, `<li>%s</li>`, html.EscapeString(trunc(it, 160)))
-		}
-		b.WriteString(`</ul>`)
-	}
-	if strings.HasPrefix(link, "https://") {
-		fmt.Fprintf(&b, `<p style="margin:8px 0 0"><a href="%s">Open</a></p>`, html.EscapeString(link))
-	}
-	b.WriteString(`</div>`)
-	return b.String()
+	return renderCard(cardSpec{
+		Badge:   label,
+		Color:   color,
+		Title:   trunc(title, 120),
+		Items:   items,
+		Link:    link,
+		LinkTxt: "Open",
+	})
 }

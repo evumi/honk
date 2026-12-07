@@ -231,6 +231,24 @@ test("the gateway page sends the register key, and changing only the key asks no
   expect(app.dialogs().length).toBe(0);
 });
 
+test("the gateway page refuses to switch when a required register key is missing", async () => {
+  const app = await open("./App.tsx", {
+    locale: "zh-Hans-CN",
+    host: host({
+      "honk.gateway.get": { url: "https://gw.test/", defaultURL: "https://gw.test/", custom: false, registerKey: "" },
+      "honk.gateway.test": (d: unknown) => ({ ok: true, url: (d as { url: string }).url, version: "0.2.0", registerKeyRequired: true }),
+    }),
+  });
+  await app.press("id:tab-settings");
+  await app.press("id:gateway-row");
+  await app.clear("id:gateway-url");
+  await app.type("id:gateway-url", "https://locked.example/");
+  await app.press("id:save-gateway");
+  await app.waitFor("text:连接正常 · 网关版本 0.2.0 · 需要注册口令");
+  expect(app.host.calls().some((c) => c.name === "honk.gateway.set")).toBe(false);
+  expect(app.dialogs().length).toBe(0);
+});
+
 test("settings deletes this device's data after a confirmation", async () => {
   let deleted = 0;
   const app = await open("./App.tsx", {
@@ -788,4 +806,176 @@ test("cancelling the import picker says nothing", async () => {
   await app.waitUntil(() => app.host.calls().some((c) => c.name === "honk.import"));
   await app.wait(200);
   expect(seen).toEqual([]);
+});
+
+test("home filter pills switch between all, unread and starred messages", async () => {
+  const h = twoBots();
+  const list = h.handlers["honk.chats"] as { bot: { id: string }; unread: number; last: { id: number; starred?: boolean } }[];
+  list[0].unread = 1;
+  list[1].unread = 0;
+  const starredMsg = { ...list[1].last, starred: true };
+  (h.handlers as Record<string, unknown>)["honk.messages.starred"] = [starredMsg];
+  const app = await open("./App.tsx", { locale: "zh-Hans-CN", host: h });
+  await app.waitFor("id:filter-unread");
+
+  // Unread filter hides read bots.
+  await app.press("id:filter-unread");
+  await app.waitUntil(() => app.count("id:chat-cR8pL2wQ") === 0);
+  expect(app.count("id:chat-aZ3kQ9xT")).toBe(1);
+
+  // Starred filter loads starred messages and jumps to the message on tap.
+  await app.press("id:filter-starred");
+  await app.waitFor("id:hit-8");
+  expect(app.texts()).toContain("服务器告警");
+  await app.press("id:filter-all");
+  await app.waitFor("id:chat-cR8pL2wQ");
+});
+
+test("long-pressing a message stars it and chat filter shows starred only", async () => {
+  const h = host();
+  const msgs = [...(h.handlers["honk.messages"] as { id: number; starred?: boolean }[])];
+  const extra = h.handlers as Record<string, unknown>;
+  extra["honk.messages"] = () => msgs.map((m) => ({ ...m }));
+  extra["honk.message.setStarred"] = (d: unknown) => {
+    const a = d as { messageId: number; starred: boolean };
+    const m = msgs.find((x) => x.id === a.messageId);
+    if (m) m.starred = a.starred;
+    return true;
+  };
+  extra["honk.messages.starred"] = () => msgs.filter((m) => m.starred).map((m) => ({ ...m }));
+
+  const app = await open("./App.tsx", { locale: "zh-Hans-CN", host: h });
+  await app.press("id:chat-aZ3kQ9xT");
+  await app.waitFor("id:message-7");
+  app.onDialog(() => "收藏消息");
+  await app.longPress("id:message-7");
+  await app.waitFor("id:star-7");
+  expect(app.host.calls().find((c) => c.name === "honk.message.setStarred")?.data).toEqual({ messageId: 7, starred: true });
+
+  await app.press("id:filter-chat-starred");
+  await app.waitUntil(() => app.host.calls().some((c) => c.name === "honk.messages.starred"));
+  expect(app.count("id:message-7")).toBe(1);
+});
+
+test("snoozing a bot sends mutedUntil and suppresses in-app banners", async () => {
+  const h = host();
+  const list = [...(h.handlers["honk.chats"] as { muted: boolean; mutedUntil?: number }[])];
+  const extra = h.handlers as Record<string, unknown>;
+  extra["honk.chats"] = () => list.map((c) => ({ ...c }));
+  extra["honk.bot.setMuted"] = (d: unknown) => {
+    const a = d as { muted: boolean; until?: number };
+    list[0] = { ...list[0], muted: a.until ? false : a.muted, mutedUntil: a.until ?? 0 };
+    return true;
+  };
+  const app = await open("./App.tsx", { locale: "zh-Hans-CN", host: h });
+  await app.press("id:chat-aZ3kQ9xT");
+  await app.press("id:open-settings");
+  await app.waitFor("id:snooze-row");
+  app.onDialog(() => "静音 1 小时");
+  await app.press("id:snooze-row");
+  await app.waitUntil(() => app.host.calls().some((c) => c.name === "honk.bot.setMuted"));
+  const call = app.host.calls().find((c) => c.name === "honk.bot.setMuted")?.data as { botId: string; muted: boolean; until: number };
+  expect(call.botId).toBe("aZ3kQ9xT");
+  expect(call.muted).toBe(false);
+  expect(call.until).toBeGreaterThan(Date.now());
+
+  // Navigate home and verify an incoming push for the snoozed bot does not pop an in-app banner.
+  await app.press("id:back");
+  await app.press("id:back");
+  await app.waitFor("id:chat-aZ3kQ9xT");
+  await app.host.send("honk.incoming", { botId: "aZ3kQ9xT", messageId: 7 });
+  await app.wait(400);
+  expect(app.count("id:in-app-banner")).toBe(0);
+});
+
+test("settings configures night quiet hours", async () => {
+  let stored = { enabled: false, start: 23 * 60, end: 8 * 60, allowTimeSensitive: true };
+  const app = await open("./App.tsx", {
+    locale: "zh-Hans-CN",
+    host: host({
+      "honk.dnd.get": () => stored,
+      "honk.dnd.set": (d: unknown) => {
+        stored = d as typeof stored;
+        return stored;
+      },
+    }),
+  });
+  await app.press("id:tab-settings");
+  await app.waitFor("id:dnd-row");
+  app.onDialog(() => "23:00 – 08:00（放行时效性）");
+  await app.press("id:dnd-row");
+  await app.waitFor("text:23:00–08:00");
+  expect(app.host.calls().find((c) => c.name === "honk.dnd.set")?.data).toEqual({
+    enabled: true,
+    start: 1380,
+    end: 480,
+    allowTimeSensitive: true,
+  });
+});
+
+test("night quiet hours suppress active in-app banners but let timeSensitive through", async () => {
+  const h = twoBots();
+  const list = h.handlers["honk.chats"] as { bot: { defaultLevel: string }; last: { id: number; level: string } }[];
+  list[0].bot.defaultLevel = "active";
+  list[0].last.level = "active";
+  list[1].bot.defaultLevel = "timeSensitive";
+  list[1].last.level = "";
+  const now = new Date();
+  const curMin = now.getHours() * 60 + now.getMinutes();
+  (h.handlers as Record<string, unknown>)["honk.dnd.get"] = () => ({
+    enabled: true,
+    start: (curMin - 60 + 1440) % 1440,
+    end: (curMin + 60) % 1440,
+    allowTimeSensitive: true,
+  });
+
+  const app = await open("./App.tsx", { locale: "zh-Hans-CN", host: h });
+  await app.waitFor("id:chat-aZ3kQ9xT");
+
+  // Active message is suppressed during quiet hours.
+  await app.host.send("honk.incoming", { botId: "aZ3kQ9xT", messageId: 7 });
+  await app.wait(400);
+  expect(app.count("id:in-app-banner")).toBe(0);
+
+  // Bot with defaultLevel=timeSensitive breaks through quiet hours even when message.level is empty.
+  await app.host.send("honk.incoming", { botId: "cR8pL2wQ", messageId: 8 });
+  await app.waitFor("id:in-app-banner");
+  expect(app.texts().some((t) => t.includes("CPU 92%"))).toBe(true);
+});
+
+test("deleting the last bot while searching returns to the empty state", async () => {
+  let list = [...(host().handlers["honk.chats"] as unknown[])];
+  const app = await open("./App.tsx", {
+    locale: "zh-Hans-CN",
+    host: host({
+      "honk.chats": () => list,
+      "honk.search": () => [],
+      "honk.bot.delete": () => {
+        list = [];
+        return true;
+      },
+    }),
+  });
+  await app.waitFor("id:chat-aZ3kQ9xT");
+  await app.type("id:search", "Berth");
+  await app.press("id:edit");
+  app.onDialog(() => "删除");
+  await app.press("id:delete-aZ3kQ9xT");
+  await app.waitFor("id:create-first-bot");
+  expect(app.count("text:没有匹配的结果")).toBe(0);
+});
+
+test("snoozed bots are excluded from the Chats tab unread badge", async () => {
+  const h = twoBots();
+  const list = h.handlers["honk.chats"] as { muted: boolean; mutedUntil?: number; unread: number }[];
+  list[0].muted = false;
+  list[0].mutedUntil = Date.now() + 3_600_000;
+  list[0].unread = 2;
+  list[1].muted = false;
+  list[1].mutedUntil = 0;
+  list[1].unread = 3;
+  const app = await open("./App.tsx", { locale: "zh-Hans-CN", host: h });
+  await app.waitFor("id:chat-cR8pL2wQ");
+  expect(app.texts()).not.toContain("5");
+  expect(app.texts()).toContain("3");
 });

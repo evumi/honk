@@ -25,3 +25,20 @@ func TestHubPushPrunesAndCaps(t *testing.T) {
 		t.Errorf("oldest not dropped first: %d", u[0].id)
 	}
 }
+
+func TestHubClearWakesWaiters(t *testing.T) {
+	h := newQueryHub()
+	_, wake, closed := h.take("b", 0, 10)
+	if closed() {
+		t.Fatal("queue closed before clear")
+	}
+	h.clear("b")
+	select {
+	case <-wake:
+	case <-time.After(time.Second):
+		t.Fatal("clear did not wake blocked take")
+	}
+	if !closed() {
+		t.Fatal("expected queue to report closed after clear")
+	}
+}

@@ -1,4 +1,4 @@
-import { Clipboard, signal, Text, View } from "nsh";
+import { cleanup, Clipboard, signal, Text, View } from "nsh";
 import { NavPage } from "nsh/base";
 import { FormBody, Icon, Section } from "../components";
 import { deviceJoined } from "../format";
@@ -37,6 +37,10 @@ export function AddDevicePage() {
     if (timer !== undefined) clearInterval(timer);
     timer = undefined;
   };
+  cleanup(() => {
+    makeSeq++;
+    stop();
+  });
   const onTop = () => {
     const top = nav.routes()[nav.routes().length - 1];
     return top?.name === "addDevice";
@@ -68,14 +72,14 @@ export function AddDevicePage() {
     try {
       const link = await api.createLink();
       const baseline = await api.devices().catch(() => null);
-      if (seq !== makeSeq) return;
+      if (seq !== makeSeq || !onTop()) return;
       known = baseline;
       stop();
       code.set(link.code);
       expiresAt = link.expiresAt;
       polls = 0;
       tick();
-      timer = setInterval(tick, 1000);
+      if (onTop() && left() > 0) timer = setInterval(tick, 1000);
     } catch (e) {
       if (seq === makeSeq) error.set(String((e as Error)?.message ?? e));
     } finally {

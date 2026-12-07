@@ -110,7 +110,16 @@ class NshBridge(
                 else service.store.messages(it.botId, it.before, it.limit)
             }.map(HostJson::message)
         }
+        handle("honk.messages.starred") { a ->
+            HostArgs.StarredMessages(a).let { service.store.starredMessages(it.botId, it.before, it.limit) }.map(HostJson::message)
+        }
         handle("honk.search") { a -> HostArgs.Search(a).let { service.store.search(it.query, it.before) }.map(HostJson::message) }
+        handle("honk.dnd.get") { HostJson.quietHours(service.store.quietHours) }
+        handle("honk.dnd.set") { a ->
+            service.store.quietHours = HostArgs.QuietHoursSet(a).quietHours
+            service.changed()
+            HostJson.quietHours(service.store.quietHours)
+        }
 
         // retention, export and import
 
@@ -276,7 +285,7 @@ class NshBridge(
             Seal.encode(key)
         }
         handle("honk.bot.setMuted") { a ->
-            service.store.setMuted(a.requireString("botId"), a.bool("muted") ?: false)
+            service.store.setMuted(a.requireString("botId"), a.bool("muted") ?: false, a.long("until") ?: 0L)
             service.changed()
             true
         }
@@ -299,6 +308,11 @@ class NshBridge(
         }
         handle("honk.avatar.image") { a -> Notifier.localAvatars(activity).dataUrl(a.requireString("avatar")) ?: JSONObject.NULL }
 
+        handle("honk.message.setStarred") { a ->
+            service.store.setStarred(a.require("messageId"), a.bool("starred") ?: false)
+            service.changed()
+            true
+        }
         handle("honk.message.delete") { a ->
             service.store.deleteMessage(a.require("messageId"))?.let { service.notifier.cancel(listOf(it)) }
             service.changed()

@@ -74,6 +74,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		migrateWidgetQueries,
 		migrateEncryption,
 		migrateResync,
+		migrateDropLegacySyncIndex,
 	}
 	for ; v < len(steps); v++ {
 		if err := s.step(ctx, v+1, steps[v]); err != nil {
@@ -288,6 +289,14 @@ func migrateEncryption(ctx context.Context, tx *sql.Tx) error {
 // (see ClaimLink).
 func migrateResync(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `ALTER TABLE devices ADD COLUMN resync INTEGER NOT NULL DEFAULT 0`)
+	return err
+}
+
+// migrateDropLegacySyncIndex (v9) drops the v1 messages_sync(device_id, id)
+// index: since v4 messages.device_id is always empty and sync queries use
+// messages_owner(owner_id, id).
+func migrateDropLegacySyncIndex(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `DROP INDEX IF EXISTS messages_sync`)
 	return err
 }
 
@@ -668,11 +677,26 @@ func botToken(id string) string { return id + ":" + randomSecret(24) }
 // CreateBot adds a bot to the device's group and returns it with its token,
 // shown once.
 func (s *Store) CreateBot(ctx context.Context, d Device, name, avatar, level string) (Bot, string, error) {
+	return s.CreateBotCapped(ctx, d, name, avatar, level, 0)
+}
+
+// CreateBotCapped adds a bot to the device's group inside a single transaction,
+// enforcing maxBots (> 0) atomically and returning ErrTooManyBots when full.
+func (s *Store) CreateBotCapped(ctx context.Context, d Device, name, avatar, level string, maxBots int) (Bot, string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Bot{}, "", err
 	}
 	defer tx.Rollback()
+	if maxBots > 0 {
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM bots WHERE owner_id = ?`, d.OwnerID).Scan(&n); err != nil {
+			return Bot{}, "", err
+		}
+		if n >= maxBots {
+			return Bot{}, "", ErrTooManyBots
+		}
+	}
 	now := s.ms()
 	id, err := newBotID(ctx, tx)
 	if err != nil {
