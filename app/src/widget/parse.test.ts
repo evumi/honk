@@ -52,3 +52,41 @@ test("fills placeholders inside style attributes", () => {
 test("counts nodes for the limit", () => {
   expect(countNodes(parse("<div><p>a</p><p>b</p></div>"))).toBe(5);
 });
+
+test("keeps quoted > inside attributes and checks raw close tag boundary", () => {
+  const nodes = parse(`<div title="a > b">ok</div><style>/* </stylefoo> */ p { color: red }</style>`);
+  expect(nodes.length).toBe(2);
+  const div = nodes[0] as ElementNode;
+  expect(div.attrs.title).toBe("a > b");
+  expect(div.children).toEqual([{ type: "text", text: "ok" }]);
+  const style = nodes[1] as ElementNode;
+  expect(style.children[0]).toEqual({ type: "text", text: "/* </stylefoo> */ p { color: red }" });
+});
+
+test("resolves nested var() fallbacks and ignores NaN numeric styles", () => {
+  const ctx = {
+    data: {}, vars: { "--b": "#123456" }, p: palette(), sheet: { rules: [], index: new Map() },
+    env: { parentOf: () => undefined, attr: (e: ElementNode, n: string) => e.attrs[n] }, scheme: "light" as const, computed: new Map(),
+  };
+  const { box, text } = _internal.mapStyle(
+    parseStyle("background-color: var(--missing, rgba(0, 0, 0, 0.5)); color: var(--a, var(--b, #fff)); opacity: inherit; flex-grow: auto; flex-shrink: 2"),
+    ctx,
+  );
+  expect(box.backgroundColor).toBe("rgba(0, 0, 0, 0.5)");
+  expect(text.color).toBe("#123456");
+  expect(box.opacity).toBeUndefined();
+  expect(box.flexGrow).toBeUndefined();
+  expect(box.flexShrink).toBe(2);
+});
+
+test("bare < before non-tag text stays literal without scanning quotes", () => {
+  const nodes = parse(`<p>a < 5 and "quote" <b>ok</b></p>`);
+  expect(nodes.length).toBe(1);
+  const p = nodes[0];
+  expect(p.type === "element" && p.tag === "p").toBe(true);
+  if (p.type === "element") {
+    expect(p.children.some((c) => c.type === "element" && c.tag === "b")).toBe(true);
+    const text = p.children.filter((c) => c.type === "text").map((c) => c.text).join("");
+    expect(text).toContain(`< 5 and "quote"`);
+  }
+});

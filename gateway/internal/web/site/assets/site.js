@@ -109,18 +109,41 @@
   }
 
   // The pill nav: solid once scrolled, hidden while reading down past the first screen,
-  // with hysteresis so jittery scrolling never flips it back and forth.
+  // with hysteresis so jittery scrolling never flips it back and forth. Also drives the mobile drawer.
   function initNav() {
     var shell = document.querySelector('.nav-shell');
     var nav = shell && shell.querySelector('.nav');
     if (!nav) return;
+    var menuBtn = shell.querySelector('.nav-menu');
+    var drawer = shell.querySelector('.nav-drawer');
+    var drawerOpen = false;
     var hides = shell.hasAttribute('data-autohide');
-    var fold = window.innerHeight * 0.8, width = window.innerWidth;
+    var fold = window.innerHeight * 0.8;
     var scrolled = false, hidden = false, turn = window.scrollY, frame = 0;
+    function setDrawer(open) {
+      if (!menuBtn || !drawer || drawerOpen === open) return;
+      drawerOpen = open;
+      drawer.hidden = !open;
+      menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) { hidden = false; shell.classList.remove('is-hidden'); }
+      nav.classList.toggle('scrolled', scrolled || open);
+    }
+    if (menuBtn && drawer) {
+      menuBtn.addEventListener('click', function () { setDrawer(!drawerOpen); });
+      drawer.addEventListener('click', function (e) {
+        if (e.target && e.target.closest('a')) setDrawer(false);
+      });
+      document.addEventListener('click', function (e) {
+        if (drawerOpen && !shell.contains(e.target)) setDrawer(false);
+      });
+      document.addEventListener('keydown', function (e) {
+        if (drawerOpen && e.key === 'Escape') { setDrawer(false); menuBtn.focus(); }
+      });
+    }
     function update() {
       frame = 0;
       var y = Math.max(0, window.scrollY);
-      if (hides) {
+      if (hides && !drawerOpen) {
         if (!hidden) {
           turn = Math.min(turn, y);
           if (y > fold && y - turn >= 24) { hidden = true; turn = y; }
@@ -131,12 +154,13 @@
       }
       if (!scrolled && y > 12) scrolled = true;
       else if (scrolled && y < 4) scrolled = false;
-      nav.classList.toggle('scrolled', scrolled);
-      shell.classList.toggle('is-hidden', hidden);
+      nav.classList.toggle('scrolled', scrolled || drawerOpen);
+      shell.classList.toggle('is-hidden', hidden && !drawerOpen);
     }
     window.addEventListener('scroll', function () { if (!frame) frame = requestAnimationFrame(update); }, { passive: true });
     window.addEventListener('resize', function () {
-      if (window.innerWidth !== width) { width = window.innerWidth; fold = window.innerHeight * 0.8; }
+      fold = window.innerHeight * 0.8;
+      if (drawerOpen && window.innerWidth > 960) setDrawer(false);
     }, { passive: true });
     // A link into the page shows the nav again.
     shell.addEventListener('focusin', function () { hidden = false; shell.classList.remove('is-hidden'); });

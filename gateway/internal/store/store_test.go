@@ -329,8 +329,13 @@ func TestMigrateSendOptions(t *testing.T) {
 	}
 	var v int
 	s.db.QueryRow("PRAGMA user_version").Scan(&v)
-	if v != 8 {
-		t.Errorf("user_version = %d, want 8", v)
+	if v != 9 {
+		t.Errorf("user_version = %d, want 9", v)
+	}
+	var idx int
+	s.db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'messages_sync'").Scan(&idx)
+	if idx != 0 {
+		t.Errorf("legacy messages_sync index still exists")
 	}
 }
 

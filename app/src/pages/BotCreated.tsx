@@ -65,6 +65,7 @@ export function BotCreated(props: { botId: string; token: string; botName: strin
     <NavPage headerVisible={false} popOnSwipe={false} testID="bot-created">
       <FormBody
         p={p()}
+        action={{ label: tr("完成"), onPress: () => nav.setRoutes([{ name: "home" }]), testID: "done" }}
         footer={
           <View style={{ gap: 10 }}>
             <View
@@ -93,13 +94,7 @@ export function BotCreated(props: { botId: string; token: string; botName: strin
           </View>
         }
       >
-        <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingRight: 16, marginTop: -8 }}>
-          <View testID="done" role="button" onPress={() => nav.setRoutes([{ name: "home" }])} activeStyle={{ opacity: 0.6 }} style={{ height: 44, paddingLeft: 8, justifyContent: "center" }}>
-            <Text style={{ fontSize: 17, fontWeight: "600", color: p().accent }}>{tr("完成")}</Text>
-          </View>
-        </View>
-
-        <View style={{ alignItems: "center", gap: 8, paddingTop: 4, paddingLeft: 32, paddingRight: 32 }}>
+        <View style={{ alignItems: "center", gap: 8, paddingTop: 12, paddingLeft: 32, paddingRight: 32 }}>
           <View style={{ width: 88, height: 88 }}>
             <Avatar avatar={props.avatar} size={88} />
             <View

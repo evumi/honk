@@ -1,78 +1,89 @@
-import type { JSX } from "nsh";
-import { Canvas, computed, createAnimatedValue, effect, List, Path2D, safeArea, Scroll, signal, Text, View } from "nsh";
+import type { JSX, Signal } from "nsh";
+import { Animated, cleanup, computed, createAnimatedValue, effect, List, safeArea, Scroll, ShaderTransition, signal, Text, View } from "nsh";
 import { AlertDialog, Input, NavPage } from "nsh/base";
-import { Avatar, Badge, EdgeBlur, Glyph, glass, Row, Section, UI_ICONS } from "../components";
+import { Haptics } from "nsh/mobile";
+import { Avatar, Badge, BAR_H, clearBrokenAvatars, EdgeBlur, Glyph, glass, Icon, Row, Section, TopBar } from "../components";
 import { lastSeen, listTime } from "../format";
 import { createDissolve, Dissolve } from "../fx/Dissolve";
 import { api, type Chat, type Message, type Retention } from "../host";
 import { chooseRetention, exportMessages, importMessages, retentionLabel } from "../archive";
-import { chats, devices, loadDevices, loadStatus, nav, reload, status, version } from "../store";
+import { chooseDnd, chooseSnooze, DEFAULT_DND, dndLabel, isEffectivelyMuted, isSnoozed } from "../quiet";
+import { chats, devices, dnd, loadDevices, loadDnd, loadStatus, nav, reload, snoozeNow, status, version } from "../store";
 import { palette, type Palette } from "../theme";
 import { lang, langChoice, setLangChoice, tr, type LangChoice } from "../i18n";
 
 type Tab = "chats" | "settings";
+type ChatFilter = "all" | "unread" | "starred";
 
-// Tab bar and header icons, 24-unit grid (the design's).
-const BUBBLE = "M12 3.5c-5 0-9 3.4-9 7.6 0 2.3 1.2 4.4 3.1 5.8L5.5 20.5l4.1-2.1c.8.2 1.6.3 2.4.3 5 0 9-3.4 9-7.6S17 3.5 12 3.5z";
-const GEAR =
-  "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z";
-const PLUS = "M12 5v14 M5 12h14";
-const SEARCH = "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z M20 20l-4-4";
+// Subtle GPU cross-dissolve + directional micro-slide (3.5%) when switching Home tabs.
+const TAB_TRANSITION_WGSL = /* wgsl */ `
+struct Uniforms {
+  dir: f32,
+};
 
-/** A 24-grid icon, stroked or filled. */
-function Icon(props: { path: string; color: string; size: number; fill?: boolean; width?: number }) {
-  return (
-    <Canvas
-      style={{ width: props.size, height: props.size }}
-      draw={(cx, size) => {
-        const s = size.width / 24;
-        cx.save();
-        cx.scale(s, s);
-        const path = new Path2D(props.path);
-        if (props.fill) {
-          cx.fillStyle = props.color;
-          cx.fill(path);
-        } else {
-          cx.strokeStyle = props.color;
-          cx.lineWidth = props.width ?? 1.8;
-          cx.lineCap = "round";
-          cx.lineJoin = "round";
-          cx.stroke(path);
-        }
-        cx.restore();
-      }}
-    />
-  );
+fn sample_clamped(uv: vec2f, is_to: bool) -> vec4f {
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+    return vec4f(0.0);
+  }
+  if (is_to) {
+    return sample_to(uv);
+  }
+  return sample_from(uv);
 }
+
+fn shade(uv: vec2f) -> vec4f {
+  let p = clamp(nsh.progress, 0.0, 1.0);
+  let inv = 1.0 - p;
+  let t = 1.0 - inv * inv * inv;
+  let shift = 0.035;
+  let from_uv = (uv - vec2f(0.5)) / (1.0 - 0.015 * t) + vec2f(0.5) + vec2f(uniforms.dir * shift * t, 0.0);
+  let to_uv = (uv - vec2f(0.5)) / (0.985 + 0.015 * t) + vec2f(0.5) - vec2f(uniforms.dir * shift * (1.0 - t), 0.0);
+  let a = sample_clamped(from_uv, false);
+  let b = sample_clamped(to_uv, true);
+  return a * (1.0 - t) + b * t;
+}
+`;
 
 export function Home() {
   const tab = signal<Tab>("chats");
+  const tabDir = signal(1);
+  // Keep chat list filter/edit state and loaded retention across tab switches.
+  const query = signal("");
+  const filter = signal<ChatFilter>("all");
+  const editing = signal(false);
+  const retention = signal<Retention | null>(null);
   const p = palette;
+  const selectTab = (t: Tab) => {
+    if (t === tab()) return;
+    swipedRow.set(null);
+    tabDir.set(t === "settings" ? 1 : -1);
+    tab.set(t);
+    try {
+      Haptics.selection();
+    } catch {
+      // Haptics unavailable on desktop/headless hosts.
+    }
+  };
+  const bg = () => (tab() === "chats" ? p().bg : p().groupedBg);
   return (
     <NavPage headerVisible={false} testID="home">
-      <View style={{ flex: 1, backgroundColor: tab() === "chats" ? p().bg : p().groupedBg }}>
-        <If when={tab() === "chats"} else={<SettingsTab p={p()} />}>
-          <ChatsTab p={p()} />
-        </If>
-        <EdgeBlur edge="bottom" height={safeArea().bottom + 92} tint={p().bg} />
-        <TabBar tab={tab()} onSelect={(t) => tab.set(t)} p={p()} />
+      <View style={{ flex: 1, backgroundColor: bg() }}>
+        <ShaderTransition
+          value={tab()}
+          source={TAB_TRANSITION_WGSL}
+          uniforms={{ dir: tabDir() }}
+          duration={220}
+          fallback="fade"
+          style={{ flex: 1 }}
+        >
+          <If when={tab() === "chats"} else={<SettingsTab p={p()} retention={retention} />}>
+            <ChatsTab p={p()} query={query} filter={filter} editing={editing} />
+          </If>
+        </ShaderTransition>
+        <EdgeBlur edge="bottom" height={safeArea().bottom + 90} tint={bg()} />
+        <TabBar tab={tab()} onSelect={selectTab} p={p()} />
       </View>
     </NavPage>
-  );
-}
-
-function Header(props: { title: string; p: Palette; right?: JSX.Element; left?: JSX.Element }) {
-  return (
-    <View
-      style={{
-        paddingTop: safeArea().top + 8, paddingLeft: 16, paddingRight: 16, paddingBottom: 8,
-        flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-      }}
-    >
-      <View style={{ width: 96, alignItems: "flex-start" }}>{props.left}</View>
-      <Text style={{ fontSize: 17, fontWeight: "600", color: props.p.text }}>{props.title}</Text>
-      <View style={{ width: 96, alignItems: "flex-end" }}>{props.right}</View>
-    </View>
   );
 }
 
@@ -82,47 +93,132 @@ function matches(c: Chat, q: string): boolean {
   return hay.includes(q.toLowerCase());
 }
 
-function ChatsTab(props: { p: Palette }) {
+function ChatsTab(props: { p: Palette; query: Signal<string>; filter: Signal<ChatFilter>; editing: Signal<boolean> }) {
   const p = () => props.p;
-  const query = signal("");
+  const query = props.query;
+  const filter = props.filter;
+  const editing = props.editing;
+  effect(() => {
+    if (chats().length === 0) {
+      query.set("");
+      editing.set(false);
+      filter.set("all");
+    }
+  });
   // The pull-to-refresh spinner is the app's to stop: it shows while this is true.
   const refreshing = signal(false);
   const refresh = async () => {
     if (refreshing()) return;
     refreshing.set(true);
+    clearBrokenAvatars();
     try {
       await api.refresh();
       await reload();
+    } catch {
+      // Refresh failed offline; pull-to-refresh settles cleanly.
     } finally {
       refreshing.set(false);
     }
   };
-  const editing = signal(false);
-  const shown = () => chats().filter((c) => matches(c, query().trim()));
+  const unreadChatsCount = () => chats().filter((c) => c.unread > 0).length;
+  const shown = () => {
+    const q = query().trim();
+    if (q) return chats().filter((c) => matches(c, q));
+    if (filter() === "unread") return chats().filter((c) => c.unread > 0);
+    if (filter() === "starred") return [];
+    return chats();
+  };
+
+  // Starred messages across all bots when the 「收藏」 filter is active.
+  const starred = signal<Message[]>([]);
+  let starSeq = 0;
+  let moreStarred = false;
+  let loadingMoreStarred = false;
+  cleanup(() => { starSeq++; });
+  effect(() => {
+    const f = filter();
+    const q = query().trim();
+    version();
+    const onHome = nav.routes().at(-1)?.name === "home";
+    if (f !== "starred" || q) {
+      starSeq++;
+      moreStarred = false;
+      starred.set([]);
+      return;
+    }
+    if (!onHome) return;
+    const seq = ++starSeq;
+    moreStarred = false;
+    void api.starredMessages().then(
+      (ms) => {
+        if (seq !== starSeq) return;
+        moreStarred = ms.length >= 50;
+        starred.set(ms);
+      },
+      () => seq === starSeq && starred.set([]),
+    );
+  });
+  const loadMoreStarred = async () => {
+    const last = starred().at(-1);
+    if (!moreStarred || loadingMoreStarred || !last) return;
+    loadingMoreStarred = true;
+    const seq = starSeq;
+    try {
+      const ms = await api.starredMessages(undefined, last.id);
+      if (seq !== starSeq) return;
+      moreStarred = ms.length >= 50;
+      starred.set([...starred(), ...ms]);
+    } catch {
+      moreStarred = false;
+    } finally {
+      loadingMoreStarred = false;
+    }
+  };
 
   // Messages matching the search, 50 a page, under the matching chats.
   const found = signal<Message[]>([]);
   let searchSeq = 0;
   let moreToFind = false;
   let findingMore = false;
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastQuery = "";
+  cleanup(() => {
+    searchSeq++;
+    clearTimeout(searchTimer);
+  });
   effect(() => {
     const q = query().trim();
-    // A store change (a message arrived or was deleted) re-runs the current search.
+    // A store change (a message arrived or was deleted) re-runs the current search once Home is active.
     version();
-    const seq = ++searchSeq;
-    moreToFind = false;
+    const onHome = nav.routes().at(-1)?.name === "home";
+    clearTimeout(searchTimer);
     if (!q) {
+      lastQuery = "";
+      searchSeq++;
+      moreToFind = false;
       found.set([]);
       return;
     }
-    void api.search(q).then(
-      (ms) => {
-        if (seq !== searchSeq) return;
-        moreToFind = ms.length >= 50;
-        found.set(ms);
-      },
-      () => seq === searchSeq && found.set([]),
-    );
+    if (!onHome) return;
+    const seq = ++searchSeq;
+    moreToFind = false;
+    const run = () => {
+      void api.search(q).then(
+        (ms) => {
+          if (seq !== searchSeq) return;
+          moreToFind = ms.length >= 50;
+          found.set(ms);
+        },
+        () => seq === searchSeq && found.set([]),
+      );
+    };
+    // Debounce typing keystrokes; refresh immediately on store updates or when returning to Home.
+    if (q !== lastQuery) {
+      lastQuery = q;
+      searchTimer = setTimeout(run, 150);
+    } else {
+      run();
+    }
   });
   const findMore = async () => {
     const last = found().at(-1);
@@ -158,47 +254,21 @@ function ChatsTab(props: { p: Palette }) {
         return bot ? [keep(`m${m.id}`, undefined, m, bot)] : [];
       });
       if (hits.length > 0) out.push(keep("header"), ...hits);
+    } else if (filter() === "starred") {
+      for (const m of starred()) {
+        const bot = chats().find((c) => c.bot.id === m.botId)?.bot;
+        if (bot) out.push(keep(`s${m.id}`, undefined, m, bot));
+      }
     }
     itemCache = next;
     return out;
   });
   return (
     <View style={{ flex: 1 }}>
-      <Header
-        title={tr("通知")}
-        p={p()}
-        left={
-          <If when={chats().length > 0}>
-            <View
-              testID="edit"
-              role="button"
-              onPress={() => editing.set(!editing())}
-              activeStyle={{ opacity: 0.7 }}
-              style={{ height: 44, paddingLeft: 18, paddingRight: 18, borderRadius: 22, backgroundColor: p().pill, justifyContent: "center" }}
-            >
-              <Text style={{ fontSize: 17, color: editing() ? p().accent : p().text, fontWeight: editing() ? "600" : "400" }}>
-                {editing() ? tr("完成") : tr("编辑")}
-              </Text>
-            </View>
-          </If>
-        }
-        right={
-          <View
-            testID="new-bot"
-            role="button"
-            accessibilityLabel={tr("新建 Bot")}
-            onPress={() => nav.push({ name: "newBot" })}
-            activeStyle={{ opacity: 0.7 }}
-            style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: p().accent, alignItems: "center", justifyContent: "center" }}
-          >
-            <Icon path={PLUS} color="#ffffff" size={22} width={2.2} />
-          </View>
-        }
-      />
       <If when={chats().length > 0}>
-        <View style={{ paddingLeft: 16, paddingRight: 16, paddingTop: 4, paddingBottom: 8 }}>
-          <View style={{ height: 36, borderRadius: 10, backgroundColor: p().pill, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 10 }}>
-            <Icon path={SEARCH} color={p().hint} size={16} width={2} />
+        <View style={{ paddingTop: safeArea().top + BAR_H + 14, paddingLeft: 16, paddingRight: 16, paddingBottom: 8, gap: 8 }}>
+          <View style={{ height: 36, borderRadius: 12, backgroundColor: p().pill, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 10 }}>
+            <Icon name="search" color={p().hint} size={16} weight={2} />
             <Input
               testID="search"
               value={query()}
@@ -208,19 +278,63 @@ function ChatsTab(props: { p: Palette }) {
               style={{ flex: 1, fontSize: 16, color: p().text }}
             />
           </View>
+          <If when={!query().trim()}>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <FilterPill
+                testID="filter-all"
+                label={tr("全部")}
+                active={filter() === "all"}
+                p={p()}
+                onPress={() => filter.set("all")}
+              />
+              <FilterPill
+                testID="filter-unread"
+                label={unreadChatsCount() > 0 ? `${tr("未读")} ${unreadChatsCount()}` : tr("未读")}
+                active={filter() === "unread"}
+                p={p()}
+                onPress={() => filter.set("unread")}
+              />
+              <FilterPill
+                testID="filter-starred"
+                label={tr("收藏")}
+                icon="star"
+                active={filter() === "starred"}
+                p={p()}
+                onPress={() => {
+                  editing.set(false);
+                  filter.set("starred");
+                }}
+              />
+            </View>
+          </If>
         </View>
       </If>
       <List
         each={items()}
         keyExtractor={(i) => i.key}
-        onLoadMore={() => void findMore()}
+        onLoadMore={() => void (query().trim() ? findMore() : filter() === "starred" ? loadMoreStarred() : undefined)}
         estimatedItemSize={80}
         style={{ flex: 1 }}
-        contentStyle={{ paddingBottom: safeArea().bottom + 100 } as never}
+        contentStyle={{
+          paddingTop: chats().length > 0 ? 0 : safeArea().top + BAR_H + 14,
+          paddingBottom: safeArea().bottom + 96,
+        } as never}
         refreshing={refreshing()}
         onRefresh={() => void refresh()}
         empty={
-          <If when={query().trim()} else={<Empty p={p()} />}>
+          <If
+            when={chats().length > 0 && query().trim()}
+            else={
+              <If
+                when={chats().length > 0 && filter() !== "all"}
+                else={<Empty p={p()} />}
+              >
+                <Text style={{ textAlign: "center", paddingTop: 60, fontSize: 15, color: p().hint }}>
+                  {filter() === "unread" ? tr("没有未读消息") : tr("还没有收藏的消息")}
+                </Text>
+              </If>
+            }
+          >
             <Text style={{ textAlign: "center", paddingTop: 60, fontSize: 15, color: p().hint }}>{tr("没有匹配的结果")}</Text>
           </If>
         }
@@ -238,6 +352,26 @@ function ChatsTab(props: { p: Palette }) {
           </If>
         )}
       </List>
+      <TopBar
+        p={p()}
+        tint={p().bg}
+        title={tr("通知")}
+        left={
+          <If when={chats().length > 0 && filter() !== "starred"}>
+            <View
+              testID="edit"
+              role="button"
+              onPress={() => editing.set(!editing())}
+              activeStyle={{ opacity: 0.7 }}
+              style={{ height: BAR_H, paddingLeft: 16, paddingRight: 16, borderRadius: BAR_H / 2, alignItems: "center", justifyContent: "center", ...glass(p()) }}
+            >
+              <Text style={{ fontSize: 15, color: editing() ? p().accent : p().text, fontWeight: editing() ? "600" : "500" }}>
+                {editing() ? tr("完成") : tr("编辑")}
+              </Text>
+            </View>
+          </If>
+        }
+      />
     </View>
   );
 }
@@ -258,7 +392,29 @@ function GroupLabel(props: { text: string; p: Palette }) {
   );
 }
 
-/** A message that matches the search; opens its chat on that message. */
+function FilterPill(props: { testID: string; label: string; icon?: string; active: boolean; p: Palette; onPress: () => void }) {
+  return (
+    <View
+      testID={props.testID}
+      role="button"
+      onPress={props.onPress}
+      activeStyle={{ opacity: 0.75 }}
+      style={{
+        height: 30, paddingLeft: 12, paddingRight: 12, borderRadius: 15, flexDirection: "row", alignItems: "center", gap: 4,
+        backgroundColor: props.active ? props.p.accent : props.p.pill,
+      }}
+    >
+      <If when={props.icon}>
+        <Icon name={props.icon!} color={props.active ? "#ffffff" : props.p.hint} size={13} fill={props.active} weight={2} />
+      </If>
+      <Text style={{ fontSize: 13, fontWeight: props.active ? "600" : "500", color: props.active ? "#ffffff" : props.p.text }}>
+        {props.label}
+      </Text>
+    </View>
+  );
+}
+
+/** A message that matches the search or starred filter; opens its chat on that message. */
 function MessageHit(props: { message: Message; bot: Chat["bot"]; p: Palette }) {
   const m = () => props.message;
   return (
@@ -271,8 +427,11 @@ function MessageHit(props: { message: Message; bot: Chat["bot"]; p: Palette }) {
     >
       <Avatar avatar={props.bot.avatar} size={40} iconScale={0.55} />
       <View style={{ flex: 1, paddingTop: 8, paddingBottom: 8, paddingRight: 16, gap: 2, borderBottomWidth: 0.5, borderBottomColor: props.p.separator }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <Text style={{ flex: 1, fontSize: 15, fontWeight: "600", color: props.p.text, numberOfLines: 1 }}>{props.bot.name}</Text>
+          <If when={m().starred}>
+            <Icon name="star" color="#f59e0b" size={13} fill />
+          </If>
           <Text style={{ fontSize: 13, color: props.p.hint }}>{listTime(m().date)}</Text>
         </View>
         <Text style={{ fontSize: 15, lineHeight: 20, color: props.p.hint, numberOfLines: 2 }}>
@@ -345,24 +504,38 @@ function ChatRow(props: { chat: Chat; p: Palette; editing: boolean }) {
     return m.title && m.body ? `${m.title}${lang() === "zh" ? "：" : ": "}${m.body}` : m.title || m.body;
   };
   const actions = async () => {
+    if (dissolving()) return;
+    const target = c();
+    const silenced = isEffectivelyMuted(target, Date.now());
     const { action } = await AlertDialog.show({
-      title: c().bot.name,
+      title: target.bot.name,
       presentation: "actionSheet",
       actions: [
-        { id: "pin", label: c().pinned ? tr("取消置顶") : tr("置顶") },
-        { id: "mute", label: c().muted ? tr("取消静音") : tr("静音") },
+        { id: "pin", label: target.pinned ? tr("取消置顶") : tr("置顶") },
+        { id: "mute", label: silenced ? tr("取消静音") : tr("静音") },
+        { id: "snooze", label: tr("临时免打扰") },
         { id: "read", label: tr("标为已读") },
         { id: "cancel", label: tr("取消"), role: "cancel" },
       ],
     });
-    if (action === "pin") await api.setPinned(c().bot.id, !c().pinned);
-    if (action === "mute") await api.setMuted(c().bot.id, !c().muted);
-    if (action === "read") await api.markRead(c().bot.id);
-    if (action && action !== "cancel") await reload();
+    if (action === "snooze") {
+      await chooseSnooze(target.bot.id, target);
+      return;
+    }
+    try {
+      if (action === "pin") await api.setPinned(target.bot.id, !target.pinned);
+      if (action === "mute") await api.setMuted(target.bot.id, !silenced, 0);
+      if (action === "read") await api.markRead(target.bot.id);
+      if (action && action !== "cancel") await reload();
+    } catch (e) {
+      console.error("chatAction", e);
+    }
   };
   const remove = async () => {
+    if (dissolving()) return;
+    const target = c();
     const { action } = await AlertDialog.show({
-      title: tr("删除「{name}」？", { name: c().bot.name }),
+      title: tr("删除「{name}」？", { name: target.bot.name }),
       description: tr("token 立即失效，网关队列里未拉取的消息一并删除。"),
       actions: [{ id: "cancel", label: tr("取消"), role: "cancel" }, { id: "delete", label: tr("删除"), role: "destructive" }],
     });
@@ -376,12 +549,19 @@ function ChatRow(props: { chat: Chat; p: Palette; editing: boolean }) {
       // list at once and would drop the row before it could dissolve. A failed
       // delete brings the row back.
       await dust.play();
-      await api.deleteBot(c().bot.id);
+      await api.deleteBot(target.bot.id);
       await reload();
+    } catch (e) {
+      await AlertDialog.show({
+        title: tr("删除失败"),
+        description: String((e as Error)?.message ?? e),
+        actions: [{ id: "ok", label: tr("好") }],
+      });
     } finally {
       dissolving.set(false);
       dust.reset();
       open.set(false);
+      if (swipedRow() === target.bot.id) swipedRow.set(null);
       void drag.timing(0, { duration: 0 });
     }
   };
@@ -397,7 +577,7 @@ function ChatRow(props: { chat: Chat; p: Palette; editing: boolean }) {
       activeStyle={{ opacity: 0.7 }}
       style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: ACTION_W, alignItems: "center", justifyContent: "center", gap: 4 }}
     >
-      <Icon path={UI_ICONS.trash} color="#ffffff" size={22} width={2} />
+      <Icon name="trash" color="#ffffff" size={22} weight={2} />
       <Text style={{ fontSize: 13, fontWeight: "600", color: "#ffffff" }}>{tr("删除")}</Text>
     </View>
     <View
@@ -418,8 +598,11 @@ function ChatRow(props: { chat: Chat; p: Palette; editing: boolean }) {
           borderBottomWidth: 0.5, borderBottomColor: props.p.separator,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <Text style={{ flex: 1, fontSize: 16, fontWeight: "600", color: props.p.text, numberOfLines: 1 }}>{c().bot.name}</Text>
+          <If when={isEffectivelyMuted(c(), snoozeNow())}>
+            <Icon name={isSnoozed(c(), snoozeNow()) ? "moon" : "bellOff"} color={props.p.hint} size={14} weight={2} />
+          </If>
           <If when={!props.editing}>
             <Text style={{ fontSize: 14, color: props.p.hint }}>{listTime(c().last?.date ?? c().bot.createdAt)}</Text>
           </If>
@@ -430,7 +613,7 @@ function ChatRow(props: { chat: Chat; p: Palette; editing: boolean }) {
             when={props.editing}
             else={
               <If when={c().unread > 0} else={<If when={c().pinned}><Text style={{ fontSize: 13, color: props.p.hint }}>{tr("置顶")}</Text></If>}>
-                <Badge count={c().unread} muted={c().muted} p={props.p} />
+                <Badge count={c().unread} muted={isEffectivelyMuted(c(), snoozeNow())} p={props.p} />
               </If>
             }
           >
@@ -442,7 +625,7 @@ function ChatRow(props: { chat: Chat; p: Palette; editing: boolean }) {
               activeStyle={{ opacity: 0.6 }}
               style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: props.p.destructiveSoft, alignItems: "center", justifyContent: "center" }}
             >
-              <Icon path={UI_ICONS.trash} color={props.p.destructive} size={19} width={2} />
+              <Icon name="trash" color={props.p.destructive} size={19} weight={2} />
             </View>
           </If>
         </View>
@@ -453,7 +636,7 @@ function ChatRow(props: { chat: Chat; p: Palette; editing: boolean }) {
   );
 }
 
-function SettingsTab(props: { p: Palette }) {
+function SettingsTab(props: { p: Palette; retention: Signal<Retention | null> }) {
   const p = () => props.p;
   void loadStatus();
   const retrying = signal(false);
@@ -535,15 +718,19 @@ function SettingsTab(props: { p: Palette }) {
       () => api.removeDevice(id),
     );
   const deviceName = (d: { name: string; platform: string }) => d.name || (d.platform === "ios" ? "iPhone" : "Android");
-  const retention = signal<Retention>(0);
-  void api.retention().then((d) => retention.set(d), () => {});
+  const retention = () => props.retention() ?? 0;
+  if (props.retention() === null) {
+    void api.retention().then((d) => props.retention.set(d), () => {});
+  }
+  const quiet = () => dnd() ?? DEFAULT_DND;
+  if (dnd() === null) void loadDnd();
   const host = () => {
     const u = status()?.gatewayURL ?? "";
     return u.replace(/^https?:\/\//, "").replace(/\/$/, "") || "…";
   };
   return (
-    <Scroll style={{ flex: 1 }} contentStyle={{ gap: 22, paddingBottom: safeArea().bottom + 96 }}>
-      <Header title={tr("设置")} p={p()} />
+    <View style={{ flex: 1 }}>
+      <Scroll style={{ flex: 1 }} contentStyle={{ gap: 22, paddingTop: safeArea().top + BAR_H + 18, paddingBottom: safeArea().bottom + 96 }}>
       <Section
         title={tr("推送")}
         p={p()}
@@ -556,6 +743,7 @@ function SettingsTab(props: { p: Palette }) {
         }
       >
         <Row p={p()} first label={tr("系统通知")} value={permission()} onPress={() => void api.openNotificationSettings()} chevron />
+        <Row p={p()} label={tr("夜间勿扰")} value={dndLabel(quiet())} onPress={() => void chooseDnd(quiet())} testID="dnd-row" chevron />
         <Row p={p()} label={tr("设备注册")} value={registration()} color={status()?.registration === "failed" ? p().destructive : undefined} testID="registration" />
         <If when={status()?.registration !== "registered"}>
           <Row p={p()} label={retrying() ? tr("正在重试…") : tr("重试注册")} color={p().accent} onPress={() => void retry()} testID="retry-registration" />
@@ -571,7 +759,7 @@ function SettingsTab(props: { p: Palette }) {
           first
           label={tr("保留期限")}
           value={retentionLabel(retention())}
-          onPress={() => void chooseRetention(retention()).then((d) => retention.set(d))}
+          onPress={() => void chooseRetention(retention()).then((d) => props.retention.set(d))}
           testID="retention-row"
           chevron
         />
@@ -595,7 +783,7 @@ function SettingsTab(props: { p: Palette }) {
               label={deviceName(d())}
               value={d().current ? tr("这台设备") : `${d().platform === "ios" ? "iOS" : "Android"} · ${lastSeen(d().seenAt)}`}
               onPress={d().current ? undefined : () => void removeOther(d().id, deviceName(d()))}
-              right={d().current ? undefined : <Icon path={UI_ICONS.trash} color={p().destructive} size={19} width={2} />}
+              right={d().current ? undefined : <Icon name="trash" color={p().destructive} size={19} weight={2} />}
             />
           )}
         </Each>
@@ -638,7 +826,9 @@ function SettingsTab(props: { p: Palette }) {
           {`Honk ${status()?.appVersion}${status()?.appBuild ? ` (${status()?.appBuild})` : ""}`}
         </Text>
       </If>
-    </Scroll>
+      </Scroll>
+      <TopBar p={p()} tint={p().groupedBg} title={tr("设置")} />
+    </View>
   );
 }
 
@@ -661,31 +851,145 @@ async function pickLanguage() {
   if (action === "system" || action === "zh" || action === "en") await setLangChoice(action);
 }
 
+const TAB_W = 106;
+const TAB_GAP = 4;
+const TAB_STEP = TAB_W + TAB_GAP;
+
 function TabBar(props: { tab: Tab; onSelect: (t: Tab) => void; p: Palette }) {
-  const unread = () => chats().reduce((n, c) => n + (c.muted ? 0 : c.unread), 0);
-  const color = (t: Tab) => (props.tab === t ? props.p.accent : props.p.text);
+  const unread = () => chats().reduce((n, c) => n + (isEffectivelyMuted(c, snoozeNow()) ? 0 : c.unread), 0);
+  const color = (t: Tab) => (props.tab === t ? props.p.accent : props.p.hint);
+
+  // Native UI-thread spring lens + finger scrubbing with liquid stretch/squash and edge rubber-banding.
+  const pillBase = createAnimatedValue(props.tab === "chats" ? 0 : TAB_STEP);
+  const dragX = createAnimatedValue(0);
+  const chatsPop = createAnimatedValue(1);
+  const settingsPop = createAnimatedValue(1);
+
+  const rawX = Animated.add(pillBase, dragX);
+  const pillX = rawX.interpolate({
+    inputRange: [-44, 0, TAB_STEP, TAB_STEP + 44],
+    outputRange: [-7, 0, TAB_STEP, TAB_STEP + 7],
+    extrapolate: "clamp",
+  });
+  const pillScaleX = pillX.interpolate({
+    inputRange: [-7, 0, TAB_STEP / 2, TAB_STEP, TAB_STEP + 7],
+    outputRange: [0.94, 1, 1.11, 1, 0.94],
+    extrapolate: "clamp",
+  });
+  const pillScaleY = pillX.interpolate({
+    inputRange: [-7, 0, TAB_STEP / 2, TAB_STEP, TAB_STEP + 7],
+    outputRange: [1.04, 1, 0.92, 1, 1.04],
+    extrapolate: "clamp",
+  });
+
+  let prevTab: Tab = props.tab;
+  let pendingVelocity = 0;
+  let popSeq = 0;
+  effect(() => {
+    const current = props.tab;
+    const target = current === "chats" ? 0 : TAB_STEP;
+    if (current !== prevTab) {
+      prevTab = current;
+      const velocity = pendingVelocity;
+      pendingVelocity = 0;
+      void pillBase.spring(target, { damping: 21, stiffness: 320, mass: 0.9, velocity });
+      const seq = ++popSeq;
+      const pop = current === "chats" ? chatsPop : settingsPop;
+      const other = current === "chats" ? settingsPop : chatsPop;
+      void other.spring(1, { damping: 16, stiffness: 320 });
+      void pop.timing(0.84, { duration: 60 }).then(({ finished }) => {
+        if (finished && seq === popSeq) void pop.spring(1, { damping: 13, stiffness: 380 });
+      });
+    }
+  });
+
   return (
     <View
       style={{
-        position: "absolute", left: 24, right: 24, bottom: safeArea().bottom + 8, height: 64,
-        borderRadius: 32, flexDirection: "row",
-        ...glass(props.p), boxShadow: "0 4px 24px rgba(0,0,0,0.12)",
+        position: "absolute", left: 16, right: 16, bottom: safeArea().bottom + 10,
+        flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12,
+        pointerEvents: "box-none",
       }}
     >
-      <View testID="tab-chats" role="tab" onPress={() => props.onSelect("chats")} style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 2 }}>
-        <View>
-          <Icon path={BUBBLE} color={color("chats")} size={28} fill />
-          <If when={unread() > 0}>
-            <View style={{ position: "absolute", top: -6, left: 18 }}>
-              <Badge count={unread()} p={{ ...props.p, accent: "#e5484d" }} />
-            </View>
-          </If>
+      <View
+        pan={{ x: dragX }}
+        panActivation={{ activeOffsetX: 10, failOffsetY: 16 }}
+        onPanEnd={(e) => {
+          const start = props.tab === "chats" ? 0 : TAB_STEP;
+          const clamped = Math.max(-44, Math.min(TAB_STEP + 44, start + e.translation.x));
+          const projected = start + e.translation.x + e.velocity.x * 0.12;
+          const next: Tab = e.cancelled ? props.tab : projected >= TAB_STEP / 2 ? "settings" : "chats";
+          const target = next === "chats" ? 0 : TAB_STEP;
+          const velocity = e.cancelled ? 0 : e.velocity.x;
+          // Hand off synchronously from dragX into pillBase with zero-frame discontinuity.
+          pillBase.set(clamped);
+          dragX.set(0);
+          if (next !== props.tab) {
+            pendingVelocity = velocity;
+            props.onSelect(next);
+          } else {
+            void pillBase.spring(target, { damping: 21, stiffness: 320, mass: 0.9, velocity });
+          }
+        }}
+        style={{
+          height: 58, borderRadius: 29, padding: 4, flexDirection: "row", alignItems: "center", gap: TAB_GAP,
+          ...glass(props.p, true),
+        }}
+      >
+        <View
+          style={{
+            position: "absolute", left: 4, top: 4, width: TAB_W, height: 50, borderRadius: 25,
+            backgroundColor: props.p.tabActive,
+            borderWidth: 0.5, borderColor: props.p.glassRim,
+            transform: [{ translateX: pillX }, { scaleX: pillScaleX }, { scaleY: pillScaleY }],
+            pointerEvents: "none",
+          }}
+        />
+        <View
+          testID="tab-chats"
+          role="tab"
+          onPress={() => props.onSelect("chats")}
+          activeStyle={{ opacity: 0.78 }}
+          style={{ width: TAB_W, height: 50, borderRadius: 25, alignItems: "center", justifyContent: "center", gap: 2 }}
+        >
+          <View style={{ transform: [{ scale: chatsPop }] }}>
+            <Icon name="bubble" color={color("chats")} size={21} fill={props.tab === "chats"} weight={1.9} />
+            <If when={unread() > 0}>
+              <View style={{ position: "absolute", top: -5, right: -14 }}>
+                <Badge count={unread()} size="sm" p={{ ...props.p, accent: props.p.badge }} />
+              </View>
+            </If>
+          </View>
+          <Text style={{ fontSize: 11, fontWeight: props.tab === "chats" ? "600" : "500", color: color("chats") }}>{tr("通知")}</Text>
         </View>
-        <Text style={{ fontSize: 11, fontWeight: "600", color: color("chats") }}>{tr("通知")}</Text>
+        <View
+          testID="tab-settings"
+          role="tab"
+          onPress={() => props.onSelect("settings")}
+          activeStyle={{ opacity: 0.78 }}
+          style={{ width: TAB_W, height: 50, borderRadius: 25, alignItems: "center", justifyContent: "center", gap: 2 }}
+        >
+          <View style={{ transform: [{ scale: settingsPop }] }}>
+            <Icon name="gear" color={color("settings")} size={21} weight={props.tab === "settings" ? 2.1 : 1.8} />
+          </View>
+          <Text style={{ fontSize: 11, fontWeight: props.tab === "settings" ? "600" : "500", color: color("settings") }}>{tr("设置")}</Text>
+        </View>
       </View>
-      <View testID="tab-settings" role="tab" onPress={() => props.onSelect("settings")} style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 2 }}>
-        <Icon path={GEAR} color={color("settings")} size={28} />
-        <Text style={{ fontSize: 11, fontWeight: "600", color: color("settings") }}>{tr("设置")}</Text>
+      <View
+        testID="new-bot"
+        role="button"
+        accessibilityLabel={tr("新建 Bot")}
+        onPress={() => {
+          try { Haptics.impact("light"); } catch {}
+          nav.push({ name: "newBot" });
+        }}
+        activeStyle={{ opacity: 0.78, scale: 0.93 }}
+        style={{
+          width: 58, height: 58, borderRadius: 29, alignItems: "center", justifyContent: "center",
+          ...glass(props.p, true),
+        }}
+      >
+        <Icon name="plus" color={props.p.accent} size={23} weight={2.3} />
       </View>
     </View>
   );

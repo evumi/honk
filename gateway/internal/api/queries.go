@@ -21,7 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"golang.org/x/time/rate"
+	"github.com/go-chi/chi/v5"
 
 	"github.com/evumi/honk/gateway/internal/store"
 )
@@ -62,7 +62,9 @@ type queuedUpdate struct {
 
 type botQueue struct {
 	updates []queuedUpdate
-	wake    chan struct{} // closed (and replaced) when an update arrives
+	wake    chan struct{} // closed (and replaced) when an update arrives, or closed once when cleared
+	closed  bool
+	last    time.Time
 }
 
 // queryHub holds the queries in flight and the updates waiting for getUpdates.
@@ -81,7 +83,7 @@ func newQueryHub() *queryHub {
 func (h *queryHub) queue(bot string) *botQueue {
 	q := h.queues[bot]
 	if q == nil {
-		q = &botQueue{wake: make(chan struct{})}
+		q = &botQueue{wake: make(chan struct{}), last: time.Now()}
 		h.queues[bot] = q
 	}
 	return q
@@ -123,6 +125,7 @@ func (h *queryHub) push(bot string, id int64, body json.RawMessage, ttl time.Dur
 	defer h.mu.Unlock()
 	q := h.queue(bot)
 	now := time.Now()
+	q.last = now
 	keep := q.updates[:0]
 	for _, u := range q.updates { // a bot nobody polls would otherwise collect them forever
 		if now.Before(u.expires) {
@@ -139,13 +142,14 @@ func (h *queryHub) push(bot string, id int64, body json.RawMessage, ttl time.Dur
 }
 
 // take returns the bot's updates from offset on, dropping the ones before it
-// (confirmed) and the expired. It also returns a channel that closes when a
-// new update arrives.
-func (h *queryHub) take(bot string, offset int64, limit int) ([]json.RawMessage, <-chan struct{}) {
+// (confirmed) and the expired. It also returns the wake channel and a check
+// reporting whether that queue was cleared (e.g. setWebhook or deleteBot).
+func (h *queryHub) take(bot string, offset int64, limit int) ([]json.RawMessage, <-chan struct{}, func() bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	q := h.queue(bot)
 	now := time.Now()
+	q.last = now
 	keep := q.updates[:0]
 	for _, u := range q.updates {
 		if u.id >= offset && now.Before(u.expires) {
@@ -160,7 +164,13 @@ func (h *queryHub) take(bot string, offset int64, limit int) ([]json.RawMessage,
 		}
 		out = append(out, u.body)
 	}
-	return out, q.wake
+	wasClosed := func() bool {
+		h.mu.Lock()
+		c := q.closed
+		h.mu.Unlock()
+		return c
+	}
+	return out, q.wake, wasClosed
 }
 
 // pendingUpdates counts the updates waiting for the bot.
@@ -179,11 +189,37 @@ func (h *queryHub) pendingUpdates(bot string) int {
 	return n
 }
 
-// clear drops the bot's waiting updates.
+// clear drops the bot's waiting updates and wakes any blocked getUpdates poller.
 func (h *queryHub) clear(bot string) {
 	h.mu.Lock()
-	delete(h.queues, bot)
+	if q := h.queues[bot]; q != nil {
+		q.closed = true
+		close(q.wake)
+		delete(h.queues, bot)
+	}
 	h.mu.Unlock()
+}
+
+// prune drops expired updates and removes idle empty queues.
+func (h *queryHub) prune(cutoff time.Time) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := time.Now()
+	n := 0
+	for id, q := range h.queues {
+		keep := q.updates[:0]
+		for _, u := range q.updates {
+			if now.Before(u.expires) {
+				keep = append(keep, u)
+			}
+		}
+		q.updates = keep
+		if len(q.updates) == 0 && q.last.Before(cutoff) {
+			delete(h.queues, id)
+			n++
+		}
+	}
+	return n
 }
 
 // answer completes a query. A query that is gone (answered, timed out, never
@@ -308,14 +344,7 @@ func (s *Server) postQuery(w http.ResponseWriter, r *http.Request) {
 func (s *Server) allowQuery(key string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	k := "q:" + key
-	l, found := s.limiters[k]
-	if !found {
-		l = &limiter{Limiter: rate.NewLimiter(1, queryBurst)}
-		s.limiters[k] = l
-	}
-	l.last = time.Now()
-	return l.Allow()
+	return bucket(s.limiters, "q:"+key, 1, queryBurst).Allow()
 }
 
 // ---- bot side ----
@@ -391,14 +420,50 @@ func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request, bot store.Bo
 	extend(w, time.Duration(timeout)*time.Second+10*time.Second)
 	deadline := time.NewTimer(time.Duration(timeout) * time.Second)
 	defer deadline.Stop()
+	botParam := chi.URLParam(r, "bot")
+	rawToken := botParam
+	if len(botParam) > 3 && strings.EqualFold(botParam[:3], "bot") {
+		rawToken = botParam[3:]
+	}
+	checkedAfterTake := false
 	for {
-		out, wake := s.hub.take(bot.ID, offset, limit)
+		out, wake, wasClosed := s.hub.take(bot.ID, offset, limit)
 		if len(out) > 0 || timeout == 0 {
 			ok(w, out)
 			return
 		}
+		// Close the TOCTOU window where setWebhook/resetBotToken ran between auth
+		// and registering the queue in take().
+		if !checkedAfterTake {
+			checkedAfterTake = true
+			if cur, err := s.store.GetBot(r.Context(), bot.OwnerID, bot.ID); err != nil {
+				s.fail(w, r, err)
+				return
+			} else if cur.WebhookURL != "" {
+				s.fail(w, r, apiError{http.StatusConflict, "Conflict: can't use getUpdates method while webhook is active; use deleteWebhook to delete the webhook first"})
+				return
+			} else if _, err := s.store.BotByToken(r.Context(), rawToken); err != nil {
+				s.fail(w, r, errUnauthorized)
+				return
+			}
+		}
 		select {
 		case <-wake:
+			if wasClosed() {
+				cur, err := s.store.GetBot(r.Context(), bot.OwnerID, bot.ID)
+				if err != nil {
+					s.fail(w, r, err)
+					return
+				}
+				if _, err := s.store.BotByToken(r.Context(), rawToken); err != nil {
+					s.fail(w, r, errUnauthorized)
+					return
+				}
+				if cur.WebhookURL != "" {
+					s.fail(w, r, apiError{http.StatusConflict, "Conflict: can't use getUpdates method while webhook is active; use deleteWebhook to delete the webhook first"})
+					return
+				}
+			}
 		case <-deadline.C:
 			ok(w, []json.RawMessage{})
 			return

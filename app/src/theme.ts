@@ -17,6 +17,10 @@ export interface Palette {
   pill: string;
   glass: string;
   glassRim: string;
+  /** The active tab's soft capsule highlight inside the floating TabBar. */
+  tabActive: string;
+  /** Unread red dot / badge on the tab bar. */
+  badge: string;
   /** The in-app banner: glass that reads over any page. */
   banner: string;
   /** The selected segment of a segmented control. */
@@ -42,8 +46,10 @@ const light: Palette = {
   chatWall: "#d7e4c6",
   bubble: "#ffffff",
   pill: "#f2f2f7",
-  glass: "rgba(255,255,255,0.55)",
-  glassRim: "rgba(255,255,255,0.9)",
+  glass: "rgba(255,255,255,0.68)",
+  glassRim: "rgba(255,255,255,0.92)",
+  tabActive: "rgba(10,110,209,0.11)",
+  badge: "#e5484d",
   banner: "rgba(255,255,255,0.78)",
   segment: "#ffffff",
   segmentTrack: "#e3e3e8",
@@ -65,8 +71,10 @@ const dark: Palette = {
   chatWall: "#0f1a12",
   bubble: "#1c1c1e",
   pill: "#2c2c2e",
-  glass: "rgba(44,44,46,0.55)",
-  glassRim: "rgba(255,255,255,0.14)",
+  glass: "rgba(38,38,40,0.72)",
+  glassRim: "rgba(255,255,255,0.16)",
+  tabActive: "rgba(58,149,240,0.20)",
+  badge: "#ff453a",
   banner: "rgba(44,44,46,0.82)",
   segment: "#636366",
   segmentTrack: "#2c2c2e",

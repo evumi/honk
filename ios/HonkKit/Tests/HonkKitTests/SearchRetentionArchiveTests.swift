@@ -30,6 +30,30 @@ import Testing
         #expect(try store.search(#"\"#).map(\.id) == [4])
     }
 
+    @Test func searchTracksUpdatesDeletesAndQuotes() throws {
+        let store = try tempStore()
+        try store.apply(QueuedMessage(id: 1, botID: "bot1", title: "部署完成", body: #"say "hello" now"#, date: 1))
+        try store.apply(QueuedMessage(id: 2, botID: "bot1", title: "placeholder", body: "locked", date: 2, placeholder: true))
+        #expect(try store.search("部署完").map(\.id) == [1])
+        #expect(try store.search(#""hello""#).map(\.id) == [1])
+        #expect(try store.search("placeholder").map(\.id) == [2])
+
+        // Repairing a placeholder updates the search index and drops the old text.
+        try store.apply(QueuedMessage(id: 2, botID: "bot1", title: "decrypted", body: "secret body", date: 2, placeholder: false))
+        #expect(try store.search("placeholder").isEmpty)
+        #expect(try store.search("decrypted").map(\.id) == [2])
+
+        // Deleting a message removes it from the search index.
+        try store.deleteMessage(id: 1)
+        #expect(try store.search("部署完").isEmpty)
+
+        // Resetting clears the search index and subsequent inserts remain searchable.
+        try store.reset()
+        #expect(try store.search("decrypted").isEmpty)
+        try store.apply(QueuedMessage(id: 3, botID: "bot1", title: "fresh alert", body: "ok", date: 3))
+        #expect(try store.search("fresh").map(\.id) == [3])
+    }
+
     @Test func windowAroundAMessage() throws {
         let store = try tempStore()
         for i in 1...100 { try store.apply(QueuedMessage(id: Int64(i), botID: "bot1", body: "m\(i)", date: Int64(i))) }
@@ -143,5 +167,89 @@ import Testing
         #expect(MessageArchive.fileName(botName: nil, now: d).hasPrefix("honk-all-"))
         #expect(MessageArchive.fileName(botName: "My Bot/部署", now: d).hasPrefix("honk-My-Bot-部署-"))
         #expect(MessageArchive.fileName(botName: "///", now: d).hasPrefix("honk-bot-"))
+    }
+
+    @Test func snoozeQuietHoursAndStarred() throws {
+        let s = try tempStore()
+        try s.replaceBots([Bot(id: "b1", name: "Ops"), Bot(id: "b2", name: "CI")])
+        let day: Int64 = 86_400_000
+        let now: Int64 = 100 * day
+        try s.apply(QueuedMessage(id: 1, botID: "b1", body: "old starred", date: now - 40 * day))
+        try s.apply(QueuedMessage(id: 2, botID: "b1", body: "old plain", date: now - 40 * day))
+        try s.apply(QueuedMessage(id: 3, botID: "b2", body: "fresh", date: now))
+
+        // Snooze silences until expiry and drops unread badge count while active.
+        try s.setMuted(botID: "b1", false, until: now + 3_600_000)
+        #expect(try s.isMuted(botID: "b1", now: now) == true)
+        #expect(try s.isMuted(botID: "b1", now: now + 3_600_000) == false)
+        #expect(try s.unreadTotal(now: now) == 1)
+        #expect(try s.unreadTotal(now: now + 3_600_000) == 3)
+        #expect(try s.chats().first(where: { $0.bot.id == "b1" })?.mutedUntil == now + 3_600_000)
+
+        // Overnight quiet hours (23:00 - 08:00) allow timeSensitive when configured.
+        let dnd = QuietHours(enabled: true, start: 23 * 60, end: 8 * 60, allowTimeSensitive: true)
+        try s.setQuietHours(dnd)
+        #expect(s.quietHours == dnd)
+        #expect(dnd.isActive(minuteOfDay: 23 * 60 + 30) == true)
+        #expect(dnd.isActive(minuteOfDay: 2 * 60) == true)
+        #expect(dnd.isActive(minuteOfDay: 8 * 60) == false)
+        #expect(dnd.isActive(minuteOfDay: 14 * 60) == false)
+
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        let midnightMS = Int64(utc.date(from: DateComponents(year: 2026, month: 6, day: 1, hour: 1, minute: 0))!.timeIntervalSince1970 * 1000)
+        #expect(try s.shouldSilence(botID: "b2", level: "active", now: midnightMS, calendar: utc) == true)
+        #expect(try s.shouldSilence(botID: "b2", level: "timeSensitive", now: midnightMS, calendar: utc) == false)
+
+        // Starred messages survive retention pruning and appear in starredMessages().
+        try s.setStarred(messageID: 1, true)
+        try s.setRetentionDays(30)
+        _ = try s.pruneExpired(now: now)
+        #expect(try s.message(id: 1)?.starred == true)
+        #expect(try s.message(id: 2) == nil)
+        #expect(try s.starredMessages().map(\.id) == [1])
+        #expect(try s.starredMessages(botID: "b2").isEmpty)
+
+        // reset() keeps quietHours just like retention.
+        _ = try s.reset()
+        #expect(s.quietHours == dnd)
+    }
+
+    @Test func collapseArchiveAndRenamePreservation() throws {
+        let s = try tempStore()
+        try s.replaceBots([Bot(id: "b1", name: "Ops"), Bot(id: "b2", name: "CI")])
+        let now: Int64 = 1_700_000_000_000
+
+        // Starring a collapsed message survives subsequent collapse replacement.
+        try s.apply(QueuedMessage(id: 1, botID: "b1", body: "v1", collapseID: "dep", date: now))
+        try s.setStarred(messageID: 1, true)
+        try s.apply(QueuedMessage(id: 2, botID: "b1", body: "v2", collapseID: "dep", date: now + 1_000))
+        #expect(try s.message(id: 2)?.starred == true)
+
+        // JSONL archive preserves starred status on export/import round-trip.
+        let encoded = try MessageArchive.encode(try s.exportMessages(botID: "b1"))
+        #expect(String(decoding: encoded, as: UTF8.self).contains("\"starred\":true"))
+        let target = try tempStore()
+        try target.replaceBots([Bot(id: "b1", name: "Ops")])
+        let decoded = MessageArchive.decode(encoded)
+        #expect(decoded.invalid == 0)
+        _ = try target.importMessages(decoded.messages)
+        #expect(try target.message(id: 2)?.starred == true)
+
+        // renameBot keeps muted and muted_until mutually exclusive.
+        try s.setMuted(botID: "b1", true, until: 0)
+        try s.setMuted(botID: "b2", false, until: now + 3_600_000)
+        try s.renameBot(from: "b1", to: "b2")
+        let merged = try #require(try s.chats().first(where: { $0.bot.id == "b2" }))
+        #expect(merged.muted == true)
+        #expect(merged.mutedUntil == 0)
+
+        // QuietHours normalizes out-of-range mutated start/end.
+        var q = QuietHours(enabled: true, start: 0, end: 60)
+        q.start = -60   // 23:00
+        q.end = 1500    // 01:00
+        #expect(q.isActive(minuteOfDay: 23 * 60 + 30) == true)
+        #expect(q.isActive(minuteOfDay: 30) == true)
+        #expect(q.isActive(minuteOfDay: 120) == false)
     }
 }

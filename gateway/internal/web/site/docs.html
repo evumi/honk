@@ -24,6 +24,8 @@
   <symbol id="i-github" viewBox="0 0 24 24"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></symbol>
   <symbol id="i-apple" viewBox="0 0 24 24"><path d="M16.37 12.6c-.02-2.2 1.8-3.26 1.88-3.31-1.03-1.5-2.62-1.7-3.18-1.73-1.35-.14-2.64.8-3.33.8-.69 0-1.74-.78-2.86-.76-1.47.02-2.83.86-3.59 2.17-1.53 2.66-.39 6.6 1.1 8.76.73 1.06 1.6 2.24 2.73 2.2 1.1-.04 1.51-.71 2.84-.71 1.32 0 1.7.71 2.86.69 1.18-.02 1.93-1.07 2.65-2.13.84-1.22 1.18-2.41 1.2-2.47-.03-.01-2.3-.88-2.3-3.51ZM14.2 6.13c.6-.73 1.01-1.75.9-2.76-.87.04-1.92.58-2.54 1.31-.56.64-1.05 1.67-.92 2.66.97.08 1.96-.49 2.56-1.21Z"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M5 3.5v17a1 1 0 0 0 1.5.86l14.2-8.5a1 1 0 0 0 0-1.72L6.5 2.64A1 1 0 0 0 5 3.5Z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
 </svg>
 <a class="skip" href="#doc"><span class="zh">跳到正文</span><span class="en">Skip to content</span></a>
 
@@ -40,10 +42,20 @@
     <div class="nav-cta">
       <button type="button" class="icon-btn lang-btn" aria-label="切换语言 / Switch language"><svg class="i" aria-hidden="true"><use href="#i-lang"/></svg><span class="zh">EN</span><span class="en">中文</span></button>
       <button type="button" class="icon-btn theme-btn" aria-label="切换主题 / Toggle theme"><svg class="i sun" aria-hidden="true"><use href="#i-sun"/></svg><svg class="i moon" aria-hidden="true"><use href="#i-moon"/></svg></button>
-      <a class="icon-btn nav-docs" href="https://github.com/evumi/honk" rel="noopener" aria-label="GitHub"><svg class="i fill" aria-hidden="true"><use href="#i-github"/></svg></a>
+      <a class="icon-btn nav-gh" href="https://github.com/evumi/honk" rel="noopener" aria-label="GitHub"><svg class="i fill" aria-hidden="true"><use href="#i-github"/></svg></a>
+      <span class="nav-sep" aria-hidden="true"></span>
       <a class="btn btn-dark" href="https://apps.apple.com/app/id6835855786" rel="noopener"><span class="zh">下载 App</span><span class="en">Get the app</span></a>
+      <button type="button" class="icon-btn nav-menu" aria-label="菜单 / Menu" aria-expanded="false" aria-controls="nav-drawer"><svg class="i i-menu" aria-hidden="true"><use href="#i-menu"/></svg><svg class="i i-close" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
   </nav>
+  <div class="nav-drawer" id="nav-drawer" hidden>
+    <a class="primary" href="/"><span class="zh">首页</span><span class="en">Home</span></a>
+    <a href="#quickstart"><span class="zh">快速上手</span><span class="en">Quick start</span></a>
+    <a href="#sendMessage">Bot API</a>
+    <a href="#hooks"><span class="zh">接入</span><span class="en">Connect</span></a>
+    <a href="#app-api">App API</a>
+    <a href="https://github.com/evumi/honk" rel="noopener">GitHub</a>
+  </div>
 </div>
 
 <div class="docs">
@@ -70,15 +82,15 @@
       </div>
       <div class="grp"><span><span class="zh">指南</span><span class="en">Guides</span></span>
         <a href="#bots" data-k="level passive active timesensitive notification"><span><span class="zh">机器人与通知</span><span class="en">Bots and notifications</span></span></a>
-        <a href="#cards" data-k="html widget card style svg script css whitelist"><span><span class="zh">HTML 卡片</span><span class="en">HTML cards</span></span></a>
+        <a href="#cards" data-k="html widget card style svg script css whitelist playground inspect preview"><span><span class="zh">HTML 卡片</span><span class="en">HTML cards</span></span></a>
         <a href="#e2e" data-k="encryption aes gcm ciphertext key"><span><span class="zh">端到端加密</span><span class="en">End-to-end encryption</span></span></a>
         <a href="#groups" data-k="device group pairing link"><span><span class="zh">设备组</span><span class="en">Device groups</span></span></a>
-        <a href="#hooks" data-k="hook webhook slack alertmanager grafana github bark json actions"><span><span class="zh">接入已有工具</span><span class="en">Connect existing tools</span></span></a>
-        <a href="#cli" data-k="cli command line honk send preview install curl script release download"><span><span class="zh">命令行</span><span class="en">Command line</span></span></a>
+        <a href="#hooks" data-k="hook webhook slack alertmanager grafana github gitlab sentry uptimekuma stripe bark json actions"><span><span class="zh">接入已有工具</span><span class="en">Connect existing tools</span></span></a>
+        <a href="#cli" data-k="cli command line honk send preview mcp approval claude cursor agent install curl script release download"><span><span class="zh">命令行</span><span class="en">Command line</span></span></a>
         <a href="#sdk" data-k="sdk library go golang typescript javascript node npm bun deno workers poll webhook"><span>SDK</span></a>
       </div>
       <div class="grp"><span><span class="zh">App API 与部署</span><span class="en">App API and hosting</span></span>
-        <a href="#app-api" data-k="devices bots sync ack messages links queries info"><span>App API</span></a>
+        <a href="#app-api" data-k="devices bots sync ack messages links queries info inspect widget"><span>App API</span></a>
         <a href="#selfhost" data-k="docker deploy env config self-host"><span><span class="zh">自托管</span><span class="en">Self-hosting</span></span></a>
       </div>
       <p class="empty" hidden><span class="zh">没有匹配的条目</span><span class="en">Nothing matches</span></p>
@@ -413,6 +425,53 @@ offset = <span class="n">0</span>
   });
 &lt;/<span class="k">script</span>&gt;</pre></div>
       <p><span class="zh">调试卡片用 <code>honk preview card.html --data data.json --watch</code>：每次保存都重新发送并原地替换。更多例子见 <a href="https://github.com/evumi/honk/blob/main/docs/CARDS.zh-CN.md" rel="noopener">卡片指南</a>。</span><span class="en">To work on a card, run <code>honk preview card.html --data data.json --watch</code>: every save is resent and replaces the last one in place. More in the <a href="https://github.com/evumi/honk/blob/main/docs/CARDS.md" rel="noopener">card cookbook</a>.</span></p>
+      <div class="pg" id="card-playground">
+        <div class="pg-head">
+          <div class="pg-title">
+            <h3><span class="zh">卡片调试器</span><span class="en">Card playground</span></h3>
+            <p><span class="zh">实时调用 <code>POST /v1/widget/inspect</code> 校验白名单、体积与 <code>{{key}}</code> 模板渲染。</span><span class="en">Calls <code>POST /v1/widget/inspect</code> live to check the whitelist, size limits and <code>{{key}}</code> rendering.</span></p>
+          </div>
+          <div class="pg-presets" role="group" aria-label="Presets">
+            <button type="button" class="pg-preset" data-pg-preset="deploy" aria-pressed="true"><span class="zh">部署</span><span class="en">Deploy</span></button>
+            <button type="button" class="pg-preset" data-pg-preset="alert" aria-pressed="false"><span class="zh">告警</span><span class="en">Alert</span></button>
+            <button type="button" class="pg-preset" data-pg-preset="progress" aria-pressed="false"><span class="zh">进度</span><span class="en">Progress</span></button>
+            <button type="button" class="pg-preset" data-pg-preset="approval" aria-pressed="false"><span class="zh">审批</span><span class="en">Approval</span></button>
+          </div>
+        </div>
+        <div class="pg-grid">
+          <div class="pg-editors">
+            <label class="pg-field">
+              <span>HTML</span>
+              <textarea id="pg-html" rows="10" spellcheck="false" autocomplete="off"></textarea>
+            </label>
+            <label class="pg-field">
+              <span>data (JSON)</span>
+              <textarea id="pg-data" rows="3" spellcheck="false" autocomplete="off"></textarea>
+            </label>
+          </div>
+          <div class="pg-out">
+            <div class="pg-out-bar">
+              <span><span class="zh">实时预览</span><span class="en">Live preview</span></span>
+              <small><span class="zh">跟随页面浅/深色</span><span class="en">Matches page theme</span></small>
+            </div>
+            <div class="pg-bubble">
+              <div class="pg-stage" id="pg-stage"></div>
+            </div>
+            <div class="pg-meters">
+              <div class="pg-meter">
+                <div class="pg-meter-top"><span>Raw</span><code id="pg-raw">0 / 32768 B</code></div>
+                <div class="pg-bar"><i id="pg-raw-bar"></i></div>
+              </div>
+              <div class="pg-meter">
+                <div class="pg-meter-top"><span>zlib</span><code id="pg-zip">0 / 4096 B</code></div>
+                <div class="pg-bar"><i id="pg-zip-bar"></i></div>
+              </div>
+            </div>
+            <div class="pg-status" id="pg-status" role="status" aria-live="polite"></div>
+            <noscript><p class="pg-status"><span class="zh">卡片调试器需要启用 JavaScript。</span><span class="en">Enable JavaScript to use the interactive card playground.</span></p></noscript>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section class="doc-sec" id="e2e">
@@ -491,7 +550,11 @@ console.log(<span class="k">await</span> res.text());</pre>
           <tr><td>slack</td><td><span class="zh">Slack incoming webhook 载荷（<code>text</code>、<code>attachments</code>、section <code>blocks</code>）；<code>&lt;url|label&gt;</code> 变成 <code>label</code></span><span class="en">Slack incoming-webhook payloads (<code>text</code>, <code>attachments</code>, section <code>blocks</code>); <code>&lt;url|label&gt;</code> becomes <code>label</code></span></td></tr>
           <tr><td>alertmanager</td><td><span class="zh">标题 <code>[FIRING:n] name</code>，每条告警一行；<code>groupKey</code> 作为 <code>id</code>，恢复时原地替换；critical 为 <code>timeSensitive</code>，resolved 为 <code>passive</code>；附带状态卡片</span><span class="en">title <code>[FIRING:n] name</code>, one line per alert; <code>groupKey</code> is the <code>id</code>, so "resolved" replaces "firing" in place; critical is <code>timeSensitive</code>, resolved <code>passive</code>; with a status card</span></td></tr>
           <tr><td>grafana</td><td><span class="zh">Grafana webhook 联系点，布局同上</span><span class="en">Grafana webhook contact point, same layout</span></td></tr>
-          <tr><td>github</td><td><span class="zh">仓库 webhook（JSON），按 <code>X-GitHub-Event</code>：<code>workflow_run</code>（排队、运行、完成原地替换，失败为 <code>timeSensitive</code>）、<code>release</code>、<code>issues</code>、<code>pull_request</code>、<code>push</code></span><span class="en">repository webhooks (JSON), by <code>X-GitHub-Event</code>: <code>workflow_run</code> (queued, running and finished replace each other, failures <code>timeSensitive</code>), <code>release</code>, <code>issues</code>, <code>pull_request</code>, <code>push</code></span></td></tr>
+          <tr><td>github</td><td><span class="zh">仓库 webhook（JSON），按 <code>X-GitHub-Event</code>：<code>workflow_run</code>（排队、运行、完成原地替换，失败为 <code>timeSensitive</code>）、<code>release</code>、<code>issues</code>、<code>pull_request</code>、<code>push</code>；均附带深浅色自适应卡片</span><span class="en">repository webhooks (JSON), by <code>X-GitHub-Event</code>: <code>workflow_run</code> (queued, running and finished replace each other, failures <code>timeSensitive</code>), <code>release</code>, <code>issues</code>, <code>pull_request</code>, <code>push</code>; all with adaptive cards</span></td></tr>
+          <tr><td>gitlab</td><td><span class="zh">GitLab 项目 webhook：<code>pipeline</code>（按分支原地替换，失败为 <code>timeSensitive</code>）、<code>merge_request</code>、<code>issue</code>、<code>push</code>、<code>tag_push</code>、<code>release</code>；附带卡片</span><span class="en">GitLab project webhooks: <code>pipeline</code> (replaces per branch, failures <code>timeSensitive</code>), <code>merge_request</code>, <code>issue</code>, <code>push</code>, <code>tag_push</code>, <code>release</code>; with cards</span></td></tr>
+          <tr><td>sentry</td><td><span class="zh">Sentry Issue 与指标告警 webhook：按 issue 原地更新，fatal / error 为 <code>timeSensitive</code>，resolved 为 <code>passive</code>；附带异常卡片</span><span class="en">Sentry issue and metric alert webhooks: replaces per issue, fatal/error is <code>timeSensitive</code>, resolved <code>passive</code>; with an error card</span></td></tr>
+          <tr><td>uptimekuma</td><td><span class="zh">Uptime Kuma 监控 webhook：按监控项 id 原地更新，故障为 <code>timeSensitive</code>，恢复为 <code>passive</code>；卡片显示延迟与目标地址</span><span class="en">Uptime Kuma monitor webhooks: replaces per monitor id, down is <code>timeSensitive</code>, up <code>passive</code>; card shows latency and target</span></td></tr>
+          <tr><td>stripe</td><td><span class="zh">Stripe 事件 webhook：自动格式化金额与币种（含零小数币种），扣款失败/争议为 <code>timeSensitive</code>；附带支付卡片</span><span class="en">Stripe event webhooks: formats amounts and currencies (including zero-decimal ones), failures/disputes are <code>timeSensitive</code>; with a receipt card</span></td></tr>
           <tr><td>bark</td><td><span class="zh">把 Bark 服务器设为 <code><span class="origin">https://honk.example.com</span>/bot&lt;token&gt;/hook/bark</code>，兼容 <code>/&lt;key&gt;/&lt;body&gt;</code> 等路径和 <code>POST /push</code></span><span class="en">set the Bark server to <code><span class="origin">https://honk.example.com</span>/bot&lt;token&gt;/hook/bark</code>; <code>/&lt;key&gt;/&lt;body&gt;</code> and friends and <code>POST /push</code> work</span></td></tr>
           <tr><td>json</td><td><span class="zh">任意 JSON，用查询串把字段映射过去：<code>?title=$.alert.name&amp;body=$.message&amp;group=ci</code></span><span class="en">any JSON; the query maps fields to paths: <code>?title=$.alert.name&amp;body=$.message&amp;group=ci</code></span></td></tr>
         </tbody>
@@ -555,8 +618,24 @@ make 2&gt;&amp;1 | tail -5 | <span class="k">honk</span> send --title <span clas
 <span class="k">honk</span> edit --id deploy-api --data <span class="s">'{"status":"rolled back"}'</span>
 <span class="k">honk</span> delete --id deploy-api
 <span class="k">honk</span> me                                                   <span class="c"># the bot behind the token</span>
-<span class="k">honk</span> preview card.html --data data.json --watch           <span class="c"># resend on every save</span></pre></div>
+<span class="k">honk</span> preview card.html --data data.json --watch           <span class="c"># resend on every save</span>
+<span class="k">honk</span> mcp                                                  <span class="c"># stdio MCP server for AI agents</span></pre></div>
       <p><span class="zh"><code>send</code> 的参数：<code>--title</code>、<code>--body</code>（或位置参数、或 stdin）、<code>--html</code>、<code>--data</code>（都支持 <code>@file</code>）、<code>--id</code>、<code>--level</code>、<code>--group</code>、<code>--link</code>、<code>--copy</code>、<code>--icon</code>、<code>--dry-run</code>、<code>--key</code>（端到端加密）。</span><span class="en"><code>send</code> flags: <code>--title</code>, <code>--body</code> (or the arguments, or stdin), <code>--html</code>, <code>--data</code> (both take <code>@file</code>), <code>--id</code>, <code>--level</code>, <code>--group</code>, <code>--link</code>, <code>--copy</code>, <code>--icon</code>, <code>--dry-run</code>, <code>--key</code> (end-to-end encryption).</span></p>
+      <h3><span class="zh">AI Agent 集成（MCP）</span><span class="en">AI Agent integration (MCP)</span></h3>
+      <p><span class="zh"><code>honk mcp</code> 启动一个零依赖的 stdio MCP 服务器，向 Claude Code、Cursor、Codex 等 AI Agent 暴露四个工具：<code>honk_notify</code>（推送消息或卡片）、<code>honk_ask_approval</code>（推送交互式审批卡片并在手机点击按钮后返回结果）、<code>honk_update_card</code>（静默更新卡片数据）和 <code>honk_delete_message</code>。配置好 <code>HONK_KEY</code> 时同样自动端到端加密。</span><span class="en"><code>honk mcp</code> runs a zero-dependency stdio MCP server exposing four tools to Claude Code, Cursor, Codex and other AI agents: <code>honk_notify</code> (send messages or cards), <code>honk_ask_approval</code> (push an interactive approval card and return the button tapped on the phone), <code>honk_update_card</code> (silently update card data) and <code>honk_delete_message</code>. Supports end-to-end encryption automatically when <code>HONK_KEY</code> is set.</span></p>
+      <div class="code"><div class="code-bar"><span class="label">mcp.json</span><button type="button" class="copy"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="zh">复制</span><span class="en">Copy</span></button></div>
+<pre>{
+  <span class="s">"mcpServers"</span>: {
+    <span class="s">"honk"</span>: {
+      <span class="s">"command"</span>: <span class="s">"honk"</span>,
+      <span class="s">"args"</span>: [<span class="s">"mcp"</span>],
+      <span class="s">"env"</span>: {
+        <span class="s">"HONK_URL"</span>: <span class="s">"<span class="origin">https://honk.example.com</span>"</span>,
+        <span class="s">"HONK_TOKEN"</span>: <span class="s">"aZ3kQ9xT:Gw2K7mx…"</span>
+      }
+    }
+  }
+}</pre></div>
     </section>
 
     <section class="doc-sec" id="sdk">
@@ -610,6 +689,7 @@ err = c.Poll(ctx, <span class="k">func</span>(ctx context.Context, q honk.Widget
           <tr><td><span class="verb get">GET</span> /v1/sync?cursor=&amp;limit=</td><td><span class="zh">游标之后的项 → <code>messages</code>、<code>cursor</code>、<code>has_more</code>；配对合并后可能带 <code>"reset": true</code>，此时从 0 重新同步</span><span class="en">items after the cursor → <code>messages</code>, <code>cursor</code>, <code>has_more</code>; after a pairing merge it may add <code>"reset": true</code>: sync again from 0</span></td></tr>
           <tr><td><span class="verb post">POST</span> /v1/ack</td><td><span class="zh"><code>{"up_to": &lt;id&gt;}</code>：这台设备已存到这里（水位只升不降）</span><span class="en"><code>{"up_to": &lt;id&gt;}</code>: everything up to here is stored on this device (the watermark never goes down)</span></td></tr>
           <tr><td><span class="verb post">POST</span> /v1/queries</td><td><span class="zh"><code>{"message_id","data"}</code>：卡片的 <code>request()</code>，最多等 15 秒 → <code>{"data"}</code>；403 不允许，429 太频繁，504 机器人没回答</span><span class="en"><code>{"message_id","data"}</code>: a card's <code>request()</code>, waits up to 15 s → <code>{"data"}</code>; 403 not allowed, 429 too often, 504 the bot did not answer</span></td></tr>
+          <tr><td><span class="verb post">POST</span> /v1/widget/inspect</td><td><span class="zh">免认证，按 IP 限流；<code>{"html"}</code> → 清洗后的 HTML、原始与压缩体积及被移除项（供文档卡片调试器使用）</span><span class="en">unauthenticated, rate-limited per IP; <code>{"html"}</code> → cleaned HTML, raw/compressed sizes and removed items (powers the docs playground)</span></td></tr>
         </tbody>
       </table></div>
     </section>

@@ -117,6 +117,9 @@ type Server struct {
 	registrars map[string]*limiter // per client IP: device registrations
 	claimers   map[string]*limiter // per client IP: pairing claims
 
+	inspectMu  sync.Mutex
+	inspectors map[string]*limiter // per client IP: /v1/widget/inspect (isolated from registrars)
+
 	rs relayState
 	pq pushQueue
 	m  serverMetrics
@@ -168,7 +171,8 @@ func New(st *store.Store, p push.Pusher, log *slog.Logger, opts Options) *Server
 	if opts.RelayGoneLimit <= 0 {
 		opts.RelayGoneLimit = 100
 	}
-	s := &Server{store: st, pusher: p, log: log, opts: opts, trustedProxies: opts.TrustedProxies, limiters: map[string]*limiter{}, registrars: map[string]*limiter{}, claimers: map[string]*limiter{},
+	s := &Server{store: st, pusher: p, log: log, opts: opts, trustedProxies: opts.TrustedProxies,
+		limiters: map[string]*limiter{}, registrars: map[string]*limiter{}, claimers: map[string]*limiter{}, inspectors: map[string]*limiter{},
 		hub: newQueryHub(), whClient: newWebhookClient(opts.WebhookAllowPrivate, nil)}
 	s.rs = relayState{relays: map[string]*relayEntry{}, tokens: map[string]*limiter{}, byIP: map[string]*limiter{}}
 	s.initMetrics()
@@ -217,6 +221,7 @@ func (s *Server) Handler() http.Handler {
 			ok(w, info)
 		})
 		r.Post("/devices", s.registerDevice)
+		r.Post("/widget/inspect", s.inspectWidget)
 		if s.opts.RelayServe {
 			r.Post("/relay/gateways", s.registerRelay)
 			r.Post("/relay/push", s.relayPush)
@@ -305,13 +310,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 func (s *Server) allow(botID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	l, found := s.limiters[botID]
-	if !found {
-		l = &limiter{Limiter: rate.NewLimiter(rate.Limit(s.opts.SendRate), s.opts.SendBurst)}
-		s.limiters[botID] = l
-	}
-	l.last = time.Now()
-	return l.Allow()
+	return bucket(s.limiters, botID, rate.Limit(s.opts.SendRate), s.opts.SendBurst).Allow()
 }
 
 // route is how pushes to the platform leave: direct, relay or off.
@@ -374,11 +373,17 @@ func (s *Server) allowClaim(r *http.Request) bool {
 	return bucket(s.claimers, ip, rate.Limit(s.opts.ClaimPerHour/3600), s.opts.ClaimBurst).Allow()
 }
 
-// forgetBot drops a deleted bot's limiter.
+// forgetBot drops a deleted bot's limiters and wakes any active long pollers.
 func (s *Server) forgetBot(botID string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	delete(s.limiters, botID)
+	suffix := "/" + botID
+	for k := range s.limiters {
+		if strings.HasPrefix(k, "q:") && strings.HasSuffix(k, suffix) {
+			delete(s.limiters, k)
+		}
+	}
+	s.mu.Unlock()
 	s.hub.clear(botID)
 }
 
@@ -387,7 +392,6 @@ func (s *Server) forgetBot(botID string) {
 func (s *Server) PruneLimiters(idle time.Duration) int {
 	cutoff := time.Now().Add(-idle)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	n := 0
 	for id, l := range s.limiters {
 		if l.last.Before(cutoff) {
@@ -407,7 +411,16 @@ func (s *Server) PruneLimiters(idle time.Duration) int {
 			n++
 		}
 	}
-	return n + s.pruneRelay(cutoff)
+	s.mu.Unlock()
+	s.inspectMu.Lock()
+	for ip, l := range s.inspectors {
+		if l.last.Before(cutoff) {
+			delete(s.inspectors, ip)
+			n++
+		}
+	}
+	s.inspectMu.Unlock()
+	return n + s.pruneRelay(cutoff) + s.hub.prune(cutoff)
 }
 
 func bearer(r *http.Request) string {

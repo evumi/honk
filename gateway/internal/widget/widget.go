@@ -28,6 +28,8 @@ const (
 	MaxRaw        = 32 * 1024
 	MaxCompressed = 4 * 1024
 	MaxData       = 1024
+	MaxDepth      = 128
+	maxRemoved    = 100
 )
 
 // Errors returned by Clean. Their text is the error code sent to the bot.
@@ -87,17 +89,23 @@ type Report struct {
 	Removed    []string `json:"removed"`         // e.g. "<iframe>", "onclick on <div>"
 }
 
-// remove records one removal, once per distinct description.
-func (rp *Report) remove(what string) {
-	if rp == nil {
+type cleaner struct {
+	rp   *Report
+	seen map[string]struct{}
+}
+
+// remove records one removal, once per distinct description, in O(1) time.
+func (c *cleaner) remove(what string) {
+	if c == nil || c.rp == nil {
 		return
 	}
-	for _, r := range rp.Removed {
-		if r == what {
-			return
-		}
+	if _, dup := c.seen[what]; dup {
+		return
 	}
-	rp.Removed = append(rp.Removed, what)
+	c.seen[what] = struct{}{}
+	if len(c.rp.Removed) < maxRemoved {
+		c.rp.Removed = append(c.rp.Removed, what)
+	}
 }
 
 // Clean checks the size limits and returns the cleaned HTML. An empty input
@@ -125,9 +133,10 @@ func Inspect(src string) (Report, error) {
 	if err != nil {
 		return rp, ErrInvalid
 	}
+	cl := &cleaner{rp: &rp, seen: map[string]struct{}{}}
 	var out bytes.Buffer
 	for _, n := range nodes {
-		for _, kept := range clean(n, &rp) {
+		for _, kept := range cl.clean(n, 0) {
 			if err := html.Render(&out, kept); err != nil {
 				return rp, ErrInvalid
 			}
@@ -149,7 +158,7 @@ func Inspect(src string) (Report, error) {
 
 // clean returns what is left of n: n itself, its children (for an unwrapped
 // wrapper) or nothing.
-func clean(n *html.Node, rp *Report) []*html.Node {
+func (cl *cleaner) clean(n *html.Node, depth int) []*html.Node {
 	switch n.Type {
 	case html.TextNode:
 		return []*html.Node{n}
@@ -157,27 +166,49 @@ func clean(n *html.Node, rp *Report) []*html.Node {
 	default: // comments, doctypes
 		return nil
 	}
+	if depth > MaxDepth {
+		cl.remove("nesting depth limit")
+		return nil
+	}
 	name := strings.ToLower(n.Data)
 	if unwrap[name] {
-		return cleanChildren(n, rp)
+		return cl.cleanChildren(n, depth)
 	}
 	if name == "script" {
 		if !keepScript(n) {
-			rp.remove("<script> (external, module or ambiguous)")
+			cl.remove("<script> (external, module or ambiguous)")
 			return nil
 		}
 		n.Attr = nil
 		return []*html.Node{n}
 	}
 	if !allowed[name] {
-		rp.remove("<" + name + ">")
+		cl.remove("<" + name + ">")
 		return nil
 	}
 	if name == "style" {
-		if n.FirstChild != nil && badCSSText(n.FirstChild.Data) {
-			rp.remove("<style> (loads a resource)")
+		// Foreign-namespace <style> (e.g. inside <svg>) is not a RAWTEXT element
+		// and can contain child elements like <image href="...">; reject it.
+		if n.Namespace != "" {
+			cl.remove("<style> (foreign namespace)")
 			return nil
 		}
+		var css strings.Builder
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			if c.Type != html.TextNode {
+				cl.remove("<style> (nested markup)")
+				return nil
+			}
+			css.WriteString(c.Data)
+		}
+		if badCSSText(css.String()) {
+			cl.remove("<style> (loads a resource)")
+			return nil
+		}
+		for _, a := range n.Attr {
+			cl.remove(strings.ToLower(a.Key) + " on <style>")
+		}
+		n.Attr = nil
 		return []*html.Node{n}
 	}
 	attrs := n.Attr[:0]
@@ -185,11 +216,11 @@ func clean(n *html.Node, rp *Report) []*html.Node {
 		if keepAttr(name, a) {
 			attrs = append(attrs, a)
 		} else {
-			rp.remove(strings.ToLower(a.Key) + " on <" + name + ">")
+			cl.remove(strings.ToLower(a.Key) + " on <" + name + ">")
 		}
 	}
 	n.Attr = attrs
-	kids := cleanChildren(n, rp)
+	kids := cl.cleanChildren(n, depth+1)
 	for c := n.FirstChild; c != nil; {
 		next := c.NextSibling
 		n.RemoveChild(c)
@@ -236,10 +267,10 @@ func keepScript(n *html.Node) bool {
 	return true
 }
 
-func cleanChildren(n *html.Node, rp *Report) []*html.Node {
+func (cl *cleaner) cleanChildren(n *html.Node, depth int) []*html.Node {
 	var out []*html.Node
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		out = append(out, clean(c, rp)...)
+		out = append(out, cl.clean(c, depth)...)
 	}
 	return out
 }

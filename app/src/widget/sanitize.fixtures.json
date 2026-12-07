@@ -46,6 +46,7 @@
     { "name": "style attribute with import expression or escape goes", "html": "<a style=\"@import 'x'\">a</a><b style=\"width:expression(alert(1))\">b</b><i style=\"background:\\75rl(x)\">i</i>", "contains": ["<a>a</a>", "<b>b</b>", "<i>i</i>"], "absent": ["style", "import", "expression", "75rl"] },
     { "name": "style attribute with a resource function goes", "html": "<div style=\"background-image:image-set('https://e.test/a.png' 1x)\">a</div><div style=\"content:src(x)\">b</div>", "contains": ["<div>a</div>", "<div>b</div>"], "absent": ["style", "e.test"] },
     { "name": "style element stays", "html": "<style>p{color:red}</style><p>x</p>", "contains": ["<style>p{color:red}</style>", "<p>x</p>"] },
+    { "name": "style element attributes are dropped", "html": "<style id=\"s\" onload=\"x()\" style=\"background:url(https://e.test/a.png)\">p{color:red}</style>", "contains": ["<style>p{color:red}</style>"], "absent": ["onload", "id=", "e.test"] },
     { "name": "style element with a data url stays", "html": "<style>p{background:url(data:image/png;base64,AAAA)}</style>", "contains": ["url(data:image/png;base64,AAAA)"] },
     { "name": "style element with import goes", "html": "<style>@import url(https://e.test/a.css);p{color:red}</style><p>x</p>", "contains": ["<p>x</p>"], "absent": ["@import", "e.test", "style"] },
     { "name": "style element with a remote url goes", "html": "<style>p{background:url(https://e.test/a.png)}</style><p>x</p>", "contains": ["<p>x</p>"], "absent": ["e.test", "style"] },

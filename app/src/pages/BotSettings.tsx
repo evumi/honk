@@ -1,10 +1,11 @@
-import { Clipboard, effect, signal, Text, View } from "nsh";
+import { cleanup, Clipboard, effect, signal, Text, View } from "nsh";
 import { AlertDialog, NavPage, Switch } from "nsh/base";
 import { Avatar, FormBody, Icon, Row, Section } from "../components";
 import { LEVELS, levelLabel, maskToken } from "../format";
 import { exportMessages } from "../archive";
+import { chooseSnooze, snoozeRowValue } from "../quiet";
 import { api, type Level } from "../host";
-import { chatOf, nav, reload, version } from "../store";
+import { chatOf, nav, reload, snoozeNow, version } from "../store";
 import { palette, type Palette } from "../theme";
 import { tr } from "../i18n";
 
@@ -13,7 +14,14 @@ export function BotSettings(props: { botId: string }) {
   const chat = () => chatOf(props.botId);
   const token = signal<string | null>(null);
   const copied = signal(false);
-  void api.token(props.botId).then((t) => token.set(t));
+  const busy = signal(false);
+  let alive = true;
+  let keySeq = 0;
+  cleanup(() => {
+    alive = false;
+    keySeq++;
+  });
+  void api.token(props.botId).then((t) => { if (alive) token.set(t); }, () => {});
   // End-to-end encryption, three states: off; on with the key on this device; on at the gateway but the key has
   // not reached this device yet (it arrives from the group's other devices, never generated here).
   const key = signal<string | null>(null);
@@ -21,7 +29,8 @@ export function BotSettings(props: { botId: string }) {
   const keyBusy = signal(false);
   effect(() => {
     version(); // a refresh may have brought the key
-    void api.encryption.key(props.botId).then((k) => key.set(k)).catch(() => {});
+    const seq = ++keySeq;
+    void api.encryption.key(props.botId).then((k) => { if (alive && seq === keySeq) key.set(k); }).catch(() => {});
   });
   const encrypted = () => chat()?.bot.encrypted ?? false;
   const waitingForKey = () => encrypted() && key() === null;
@@ -35,46 +44,61 @@ export function BotSettings(props: { botId: string }) {
     return action === "ok";
   };
 
-  const resetToken = async () => {
-    if (!(await confirm(tr("重置 token？"), tr("旧 token 立即失效，用到它的发送方需要换成新的。"), tr("重置")))) return;
-    token.set(await api.resetToken(props.botId));
-    copied.set(false);
-  };
-  const failed = (e: unknown) =>
+  const showError = (title: string, e: unknown) =>
     AlertDialog.show({
-      title: tr("无法更改加密设置"),
+      title,
       description: String((e as Error)?.message ?? e),
       actions: [{ id: "ok", label: tr("好") }],
     });
+
+  const resetToken = async () => {
+    if (busy()) return;
+    if (!(await confirm(tr("重置 token？"), tr("旧 token 立即失效，用到它的发送方需要换成新的。"), tr("重置")))) return;
+    busy.set(true);
+    try {
+      token.set(await api.resetToken(props.botId));
+      copied.set(false);
+    } catch (e) {
+      await showError(tr("无法更改"), e);
+    } finally {
+      busy.set(false);
+    }
+  };
+  const failed = (e: unknown) => showError(tr("无法更改加密设置"), e);
   const setEncryption = async (on: boolean) => {
     if (keyBusy()) return;
     if (on === encryptionOn()) return;
     if (!on && !(await confirm(tr("关闭端到端加密？"), tr("关闭后这个 Bot 可以再用明文发送，这台设备上的密钥会删除。已收到的消息不受影响。"), tr("关闭加密")))) return;
     keyBusy.set(true);
+    const seq = ++keySeq;
     try {
-      if (on) key.set(await api.encryption.enable(props.botId));
-      else {
+      if (on) {
+        const next = await api.encryption.enable(props.botId);
+        if (alive && seq === keySeq) key.set(next);
+      } else {
         await api.encryption.disable(props.botId);
-        key.set(null);
+        if (alive && seq === keySeq) key.set(null);
       }
-      keyCopied.set(false);
+      if (alive) keyCopied.set(false);
     } catch (e) {
       await failed(e);
     } finally {
-      keyBusy.set(false);
+      if (alive) keyBusy.set(false);
     }
   };
   const resetKey = async () => {
     if (keyBusy()) return;
     if (!(await confirm(tr("重置密钥？"), tr("旧密钥立即作废，发送方需要换成新密钥，否则新消息无法解密。已收到的消息不受影响。"), tr("重置")))) return;
     keyBusy.set(true);
+    const seq = ++keySeq;
     try {
-      key.set(await api.encryption.resetKey(props.botId));
-      keyCopied.set(false);
+      const next = await api.encryption.resetKey(props.botId);
+      if (alive && seq === keySeq) key.set(next);
+      if (alive) keyCopied.set(false);
     } catch (e) {
       await failed(e);
     } finally {
-      keyBusy.set(false);
+      if (alive) keyBusy.set(false);
     }
   };
   const copyKey = async () => {
@@ -83,25 +107,65 @@ export function BotSettings(props: { botId: string }) {
     keyCopied.set(true);
   };
   const pickLevel = async () => {
+    if (busy()) return;
     const { action } = await AlertDialog.show({
       title: tr("默认提醒级别"),
       presentation: "actionSheet",
       actions: [...LEVELS.map((l) => ({ id: l.id, label: tr(l.label) })), { id: "cancel", label: tr("取消"), role: "cancel" as const }],
     });
     if (!action || action === "cancel") return;
-    await api.updateBot(props.botId, { defaultLevel: action as Level });
-    await reload();
+    busy.set(true);
+    try {
+      await api.updateBot(props.botId, { defaultLevel: action as Level });
+      await reload();
+    } catch (e) {
+      await showError(tr("无法更改"), e);
+    } finally {
+      busy.set(false);
+    }
   };
   const clear = async () => {
+    if (busy()) return;
     if (!(await confirm(tr("清空消息？"), tr("只删除这台设备上的消息。"), tr("清空")))) return;
-    await api.clearChat(props.botId);
-    await reload();
+    busy.set(true);
+    try {
+      await api.clearChat(props.botId);
+      await reload();
+    } catch (e) {
+      await showError(tr("删除失败"), e);
+    } finally {
+      busy.set(false);
+    }
   };
   const remove = async () => {
+    if (busy()) return;
     if (!(await confirm(tr("删除这个 Bot？"), tr("token 立即失效，网关队列里未拉取的消息一并删除。"), tr("删除")))) return;
-    await api.deleteBot(props.botId);
-    await reload();
-    nav.setRoutes([{ name: "home" }]);
+    busy.set(true);
+    try {
+      await api.deleteBot(props.botId);
+      await reload();
+      nav.setRoutes([{ name: "home" }]);
+    } catch (e) {
+      await showError(tr("删除失败"), e);
+    } finally {
+      busy.set(false);
+    }
+  };
+  const toggleMuted = async (v: boolean) => {
+    try {
+      await api.setMuted(props.botId, v, 0);
+      await reload();
+    } catch (e) {
+      await showError(tr("无法更改"), e);
+    }
+  };
+  const togglePinned = async (v: boolean) => {
+    try {
+      await api.setPinned(props.botId, v);
+      await reload();
+    } catch (e) {
+      await showError(tr("无法更改"), e);
+    }
   };
 
   const created = () => {
@@ -171,11 +235,12 @@ export function BotSettings(props: { botId: string }) {
 
           <Section title={tr("通知")} p={p()}>
             <Row p={p()} first label={tr("默认提醒级别")} value={levelLabel(chat()?.bot.defaultLevel ?? "active")} onPress={() => void pickLevel()} chevron />
-            <ToggleRow p={p()} label={tr("静音")} checked={chat()?.muted ?? false} onChange={(v) => void api.setMuted(props.botId, v).then(reload)} />
+            <ToggleRow p={p()} label={tr("静音")} checked={chat()?.muted ?? false} onChange={(v) => void toggleMuted(v)} />
+            <Row p={p()} label={tr("临时免打扰")} value={snoozeRowValue(chat(), snoozeNow())} onPress={() => void chooseSnooze(props.botId, chat())} testID="snooze-row" chevron />
           </Section>
 
           <Section title={tr("消息")} p={p()}>
-            <ToggleRow p={p()} first label={tr("置顶会话")} checked={chat()?.pinned ?? false} onChange={(v) => void api.setPinned(props.botId, v).then(reload)} />
+            <ToggleRow p={p()} first label={tr("置顶会话")} checked={chat()?.pinned ?? false} onChange={(v) => void togglePinned(v)} />
             <Row p={p()} label={tr("导出消息")} color={p().accent} onPress={() => void exportMessages(props.botId)} testID="export-chat" />
             <Row p={p()} label={tr("清空消息")} color={p().destructive} onPress={() => void clear()} />
           </Section>
@@ -197,7 +262,7 @@ function ToggleRow(props: { p: Palette; label: string; checked: boolean; first?:
         checked={props.checked}
         onChange={({ checked }) => props.onChange(checked)}
         accessibilityLabel={props.label}
-        trackStyle={{ width: 51, height: 31, borderRadius: 16, backgroundColor: props.checked ? props.p.good : "#e3e3e8", padding: 2 }}
+        trackStyle={{ width: 51, height: 31, borderRadius: 16, backgroundColor: props.checked ? props.p.good : props.p.segmentTrack, padding: 2 }}
         thumbStyle={{ width: 27, height: 27, borderRadius: 14, backgroundColor: "#ffffff", marginLeft: props.checked ? 20 : 0 }}
       />
     </View>

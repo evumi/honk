@@ -33,7 +33,22 @@ class Args(data: Any?) {
 object HostArgs {
     /** [around]: a window around that message instead of the newest page (a search result opened in its chat). */
     data class Messages(val botId: String, val before: Long?, val limit: Int, val around: Long? = null) {
-        constructor(a: Args) : this(a.requireString("botId"), a.long("before"), a.long("limit")?.toInt() ?: 50, a.long("around"))
+        constructor(a: Args) : this(a.requireString("botId"), a.long("before"), (a.long("limit") ?: 50L).coerceIn(0L, 500L).toInt(), a.long("around"))
+    }
+
+    data class StarredMessages(val botId: String?, val before: Long?, val limit: Int) {
+        constructor(a: Args) : this(a.string("botId"), a.long("before"), (a.long("limit") ?: 50L).coerceIn(0L, 500L).toInt())
+    }
+
+    data class QuietHoursSet(val quietHours: QuietHours) {
+        constructor(a: Args) : this(
+            QuietHours(
+                enabled = a.bool("enabled") ?: false,
+                start = a.require("start").toInt(),
+                end = a.require("end").toInt(),
+                allowTimeSensitive = a.bool("allowTimeSensitive") ?: true,
+            ).normalized(),
+        )
     }
 
     data class Search(val query: String, val before: Long?) {
@@ -84,7 +99,10 @@ object HostArgs {
             "honk.devices.remove" -> a.requireString("deviceId")
             "honk.link.claim" -> a.requireString("code")
             "honk.messages" -> Messages(a)
+            "honk.messages.starred" -> StarredMessages(a)
             "honk.search" -> Search(a)
+            "honk.dnd.get" -> Unit
+            "honk.dnd.set" -> QuietHoursSet(a)
             "honk.retention.get", "honk.import" -> Unit
             "honk.retention.set" -> RetentionSet(a)
             "honk.export" -> Export(a) // no botId: every chat
@@ -94,7 +112,7 @@ object HostArgs {
             "honk.focus" -> Unit // a missing botId means no chat is open
             "honk.bot.create" -> BotCreate(a)
             "honk.bot.update" -> BotUpdate(a)
-            "honk.message.delete" -> a.require("messageId")
+            "honk.message.delete", "honk.message.setStarred" -> a.require("messageId")
             "honk.gateway.test" -> a.requireString("url")
             "honk.gateway.set" -> GatewaySet(a) // a missing url means the default gateway
             "honk.avatar.save" -> a.requireString("data")
@@ -122,12 +140,16 @@ object HostJson {
         "id" to m.id, "botId" to m.botId, "title" to m.title, "body" to m.body, "html" to m.html, "data" to m.data,
         "level" to m.level, "group" to m.group, "url" to m.url, "copy" to m.copy, "icon" to m.icon,
         "open" to m.open, "image" to m.image, "parseMode" to m.parseMode, "silent" to m.silent,
-        "collapseId" to m.collapseId, "allowQueries" to m.allowQueries, "date" to m.date, "read" to m.read,
+        "collapseId" to m.collapseId, "allowQueries" to m.allowQueries, "date" to m.date, "read" to m.read, "starred" to m.starred,
     )
 
     fun chat(c: ChatSummary): Map<String, Any?> = mapOf(
-        "bot" to bot(c.bot), "muted" to c.muted, "pinned" to c.pinned, "unread" to c.unread,
+        "bot" to bot(c.bot), "muted" to c.muted, "mutedUntil" to c.mutedUntil, "pinned" to c.pinned, "unread" to c.unread,
         "last" to c.last?.let(::message),
+    )
+
+    fun quietHours(q: QuietHours): Map<String, Any?> = mapOf(
+        "enabled" to q.enabled, "start" to q.start, "end" to q.end, "allowTimeSensitive" to q.allowTimeSensitive,
     )
 
     /** `honk.status` and `honk.register.retry`. */

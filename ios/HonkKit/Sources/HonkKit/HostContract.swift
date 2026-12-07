@@ -20,11 +20,14 @@ public struct CallArgs {
         }
     }
 
-    public func bool(_ k: String) -> Bool? { (dict[k] as? NSNumber)?.boolValue }
+    public func bool(_ k: String) -> Bool? {
+        guard let n = dict[k] as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { return nil }
+        return n.boolValue
+    }
 
     public func int(_ k: String) -> Int64? {
         switch dict[k] {
-        case let n as NSNumber: return n.int64Value
+        case let n as NSNumber where CFGetTypeID(n) != CFBooleanGetTypeID(): return n.int64Value
         case let s as String: return Int64(s)
         default: return nil
         }
@@ -65,8 +68,31 @@ public enum HostArgs {
         public init(_ a: CallArgs) throws {
             botID = try a.require("botId")
             before = a.int("before")
-            limit = a.int("limit").map { Int($0) } ?? 50
+            limit = a.int("limit").map { Int(max(0, min(500, $0))) } ?? 50
             around = a.int("around")
+        }
+    }
+
+    public struct StarredMessages: Equatable {
+        public let botID: String?
+        public let before: Int64?
+        public let limit: Int
+
+        public init(_ a: CallArgs) {
+            botID = a.string("botId")
+            before = a.int("before")
+            limit = a.int("limit").map { Int(max(0, min(500, $0))) } ?? 50
+        }
+    }
+
+    public struct QuietHoursSet: Equatable {
+        public let quietHours: QuietHours
+
+        public init(_ a: CallArgs) throws {
+            let start = Int(try a.require("start") as Int64)
+            let end = Int(try a.require("end") as Int64)
+            quietHours = QuietHours(enabled: a.bool("enabled") ?? false, start: start, end: end,
+                                    allowTimeSensitive: a.bool("allowTimeSensitive") ?? true)
         }
     }
 
@@ -160,7 +186,10 @@ public enum HostArgs {
         case "honk.link.claim":
             let _: String = try a.require("code")
         case "honk.messages": _ = try Messages(a)
+        case "honk.messages.starred": _ = StarredMessages(a)
         case "honk.search": _ = try Search(a)
+        case "honk.dnd.get": break
+        case "honk.dnd.set": _ = try QuietHoursSet(a)
         case "honk.retention.get", "honk.import": break
         case "honk.retention.set": _ = try RetentionSet(a)
         case "honk.export": _ = Export(a) // no botId: every chat
@@ -173,7 +202,7 @@ public enum HostArgs {
         case "honk.bot.update": _ = try BotUpdate(a)
         case "honk.bot.setMuted", "honk.bot.setPinned":
             let _: String = try a.require("botId")
-        case "honk.message.delete":
+        case "honk.message.delete", "honk.message.setStarred":
             let _: Int64 = try a.require("messageId")
         case "honk.gateway.test":
             let _: String = try a.require("url")
@@ -202,12 +231,16 @@ public enum HostJSON {
         ["id": m.id, "botId": m.botID, "title": m.title, "body": m.body, "html": m.html, "data": m.data,
          "level": m.level, "group": m.group, "url": m.url, "copy": m.copy, "icon": m.icon, "open": m.open, "image": m.image, "parseMode": m.parseMode,
          "silent": m.silent, "collapseId": m.collapseID, "allowQueries": m.allowQueries,
-         "date": m.date, "read": m.read]
+         "date": m.date, "read": m.read, "starred": m.starred]
     }
 
     public static func chat(_ c: ChatSummary) -> [String: Any] {
-        ["bot": bot(c.bot), "muted": c.muted, "pinned": c.pinned, "unread": c.unread,
+        ["bot": bot(c.bot), "muted": c.muted, "mutedUntil": c.mutedUntil, "pinned": c.pinned, "unread": c.unread,
          "last": c.last.map(message) ?? NSNull()]
+    }
+
+    public static func quietHours(_ q: QuietHours) -> [String: Any] {
+        ["enabled": q.enabled, "start": q.start, "end": q.end, "allowTimeSensitive": q.allowTimeSensitive]
     }
 
     /// `honk.status` and `honk.register.retry`.

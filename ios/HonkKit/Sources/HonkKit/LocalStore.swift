@@ -23,6 +23,7 @@ public struct StoredMessage: Codable, Equatable, Sendable {
     public var allowQueries: Bool = false
     public var date: Int64
     public var read: Bool
+    public var starred: Bool = false
 }
 
 /// One row of the chat list: a bot with its latest message and unread count.
@@ -32,6 +33,40 @@ public struct ChatSummary: Codable, Equatable, Sendable {
     public var pinned: Bool
     public var last: StoredMessage?
     public var unread: Int
+    /// Unix milliseconds until which the bot is snoozed; 0 when not snoozed.
+    public var mutedUntil: Int64 = 0
+}
+
+/// Device-local quiet hours (night Do Not Disturb).
+public struct QuietHours: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    /// Start time as minutes since midnight in local time (0...1439).
+    public var start: Int
+    /// End time as minutes since midnight in local time (0...1439).
+    public var end: Int
+    /// Whether `timeSensitive` notifications still break through during quiet hours.
+    public var allowTimeSensitive: Bool
+
+    public init(enabled: Bool = false, start: Int = 23 * 60, end: Int = 8 * 60, allowTimeSensitive: Bool = true) {
+        self.enabled = enabled
+        self.start = ((start % 1440) + 1440) % 1440
+        self.end = ((end % 1440) + 1440) % 1440
+        self.allowTimeSensitive = allowTimeSensitive
+    }
+
+    public func isActive(minuteOfDay: Int) -> Bool {
+        let s = ((start % 1440) + 1440) % 1440
+        let e = ((end % 1440) + 1440) % 1440
+        guard enabled, s != e else { return false }
+        let m = ((minuteOfDay % 1440) + 1440) % 1440
+        if s < e { return m >= s && m < e }
+        return m >= s || m < e
+    }
+
+    public func isActive(at date: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> Bool {
+        let comps = calendar.dateComponents([.hour, .minute], from: date)
+        return isActive(minuteOfDay: (comps.hour ?? 0) * 60 + (comps.minute ?? 0))
+    }
 }
 
 /// What applying a queued item changed.
@@ -52,8 +87,10 @@ public enum StoreError: Error {
 public final class LocalStore: @unchecked Sendable {
     private var db: OpaquePointer?
     private let lock = NSLock()
+    private var ftsEnabled = false
+    private var ftsUnavailable = false
 
-    public init(path: String) throws {
+    public init(path: String, enableFTS: Bool = true) throws {
         var handle: OpaquePointer?
         let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
         guard sqlite3_open_v2(path, &handle, flags, nil) == SQLITE_OK else {
@@ -65,26 +102,29 @@ public final class LocalStore: @unchecked Sendable {
         sqlite3_busy_timeout(db, 5000)
         try exec("PRAGMA journal_mode = WAL")
         try exec("PRAGMA foreign_keys = ON")
-        try migrate()
+        try migrate(enableFTS: enableFTS)
     }
 
     /// Opens the store in an App Group container.
-    public convenience init(appGroup: String) throws {
+    public convenience init(appGroup: String, enableFTS: Bool = true) throws {
         guard let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
             throw StoreError.sqlite("no container for app group \(appGroup)")
         }
-        try self.init(path: dir.appendingPathComponent("honk.sqlite").path)
+        try self.init(path: dir.appendingPathComponent("honk.sqlite").path, enableFTS: enableFTS)
     }
 
     deinit { sqlite3_close(db) }
 
-    private func migrate() throws {
+    private func migrate(enableFTS: Bool) throws {
         try migrateV1()
         try migrateV2()
         try migrateSendOptions()
         try migrateWidgetQueries()
         try migratePlaceholder()
         try migrateEncrypted()
+        try migrateIndexes()
+        try migrateSnoozeAndStar()
+        if enableFTS { ensureFTS() }
     }
 
     private func migrateV1() throws {
@@ -233,6 +273,80 @@ public final class LocalStore: @unchecked Sendable {
         }
     }
 
+    /// v7: partial index for unread counts / markRead, and date index for retention pruning.
+    private func migrateIndexes() throws {
+        guard try scalar("PRAGMA user_version") ?? 0 < 7 else { return }
+        try transaction {
+            guard try scalar("PRAGMA user_version") ?? 0 < 7 else { return }
+            try exec("""
+            CREATE INDEX IF NOT EXISTS messages_unread ON messages(bot_id) WHERE read = 0;
+            CREATE INDEX IF NOT EXISTS messages_date ON messages(date);
+            PRAGMA user_version = 7;
+            """)
+        }
+    }
+
+    /// v8: temporary bot snooze (`bots.muted_until`) and starred messages (`messages.starred`).
+    private func migrateSnoozeAndStar() throws {
+        guard try scalar("PRAGMA user_version") ?? 0 < 8 else { return }
+        try transaction {
+            guard try scalar("PRAGMA user_version") ?? 0 < 8 else { return }
+            let botColumns = Set(try query("PRAGMA table_info(bots)") { $0.text(1) ?? "" })
+            if !botColumns.contains("muted_until") {
+                try exec("ALTER TABLE bots ADD COLUMN muted_until INTEGER NOT NULL DEFAULT 0;")
+            }
+            let msgColumns = Set(try query("PRAGMA table_info(messages)") { $0.text(1) ?? "" })
+            if !msgColumns.contains("starred") {
+                try exec("ALTER TABLE messages ADD COLUMN starred INTEGER NOT NULL DEFAULT 0;")
+            }
+            try exec("""
+            CREATE INDEX IF NOT EXISTS messages_starred ON messages(id) WHERE starred = 1;
+            PRAGMA user_version = 8;
+            """)
+        }
+    }
+
+    /// Sets up external-content FTS5 trigram search when this SQLite build supports it;
+    /// builds without FTS5/trigram fall back cleanly to LIKE.
+    private func ensureFTS() {
+        do {
+            if try scalar("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts'") != nil {
+                _ = try query("SELECT rowid FROM messages_fts LIMIT 0") { $0.int(0) }
+                ftsEnabled = true
+                return
+            }
+            try transaction {
+                if try scalar("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts'") == nil {
+                    try exec("""
+                    CREATE VIRTUAL TABLE messages_fts USING fts5(
+                      title, body, content='messages', content_rowid='id', tokenize='trigram'
+                    );
+                    CREATE TRIGGER messages_fts_ai AFTER INSERT ON messages BEGIN
+                      INSERT INTO messages_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+                    END;
+                    CREATE TRIGGER messages_fts_ad AFTER DELETE ON messages BEGIN
+                      INSERT INTO messages_fts(messages_fts, rowid, title, body) VALUES('delete', old.id, old.title, old.body);
+                    END;
+                    CREATE TRIGGER messages_fts_au AFTER UPDATE OF title, body ON messages BEGIN
+                      INSERT INTO messages_fts(messages_fts, rowid, title, body) VALUES('delete', old.id, old.title, old.body);
+                      INSERT INTO messages_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+                    END;
+                    INSERT INTO messages_fts(messages_fts) VALUES('rebuild');
+                    """)
+                }
+            }
+            ftsEnabled = true
+        } catch {
+            ftsEnabled = false
+            // Only mark FTS permanently unavailable when the SQLite build lacks FTS5/trigram;
+            // transient lock contention (SQLITE_BUSY) can retry lazily on the next search().
+            let code = sqlite3_errcode(db)
+            if code != SQLITE_BUSY && code != SQLITE_LOCKED {
+                ftsUnavailable = true
+            }
+        }
+    }
+
     // MARK: applying queued items
 
     /// Applies an item from the gateway. Safe to call twice with the same item
@@ -252,18 +366,20 @@ public final class LocalStore: @unchecked Sendable {
 
     private func insert(_ m: QueuedMessage, notificationID: String?) throws -> ApplyResult {
         var result = ApplyResult()
+        var wasStarred = false
         if !m.collapseID.isEmpty {
-            // A newer message with the same id replaces older ones.
-            let older = try query("SELECT id, notif_id FROM messages WHERE bot_id = ? AND collapse_id = ? AND id <> ?",
-                                  [m.botID, m.collapseID, m.id]) { ($0.int(0), $0.text(1)) }
-            for (id, notif) in older {
+            // A newer message with the same id replaces older ones while preserving any star.
+            let older = try query("SELECT id, notif_id, starred FROM messages WHERE bot_id = ? AND collapse_id = ? AND id <> ?",
+                                  [m.botID, m.collapseID, m.id]) { ($0.int(0), $0.text(1), $0.int(2) != 0) }
+            for (id, notif, st) in older {
+                if st { wasStarred = true }
                 if let notif, notif != notificationID { result.staleNotificationIDs.append(notif) }
                 try run("DELETE FROM messages WHERE id = ?", [id])
             }
         }
         try run("""
-            INSERT INTO messages (id, bot_id, title, body, html, data, level, group_key, url, copy_text, icon, open_mode, image, parse_mode, silent, collapse_id, allow_queries, date, notif_id, placeholder)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO messages (id, bot_id, title, body, html, data, level, group_key, url, copy_text, icon, open_mode, image, parse_mode, silent, collapse_id, allow_queries, date, notif_id, placeholder, starred)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               title = CASE WHEN messages.placeholder = 1 AND excluded.placeholder = 0 THEN excluded.title ELSE messages.title END,
               body = CASE WHEN messages.placeholder = 1 AND excluded.placeholder = 0 THEN excluded.body ELSE messages.body END,
@@ -277,10 +393,11 @@ public final class LocalStore: @unchecked Sendable {
               data = CASE WHEN messages.placeholder = 0 AND excluded.placeholder = 1 THEN messages.data ELSE excluded.data END,
               allow_queries = CASE WHEN messages.placeholder = 0 AND excluded.placeholder = 1 THEN messages.allow_queries ELSE excluded.allow_queries END,
               placeholder = CASE WHEN messages.placeholder = 1 THEN excluded.placeholder ELSE 0 END,
-              notif_id = COALESCE(messages.notif_id, excluded.notif_id)
+              notif_id = COALESCE(messages.notif_id, excluded.notif_id),
+              starred = MAX(messages.starred, excluded.starred)
             """, [m.id, m.botID, m.title, m.body, m.html, m.data, m.level, m.group, m.url, m.copy, m.icon, m.open, m.image, m.parseMode,
-                  m.silent ? 1 : 0, m.collapseID, m.allowQueries, m.date, notificationID, m.placeholder ? 1 : 0])
-        result.message = try message(id: m.id)
+                  m.silent ? 1 : 0, m.collapseID, m.allowQueries, m.date, notificationID, m.placeholder ? 1 : 0, (m.starred || wasStarred) ? 1 : 0])
+        result.message = try messageUnlocked(id: m.id)
         return result
     }
 
@@ -299,7 +416,7 @@ public final class LocalStore: @unchecked Sendable {
     private func edit(_ m: QueuedMessage) throws -> ApplyResult {
         guard let id = try target(m) else { return ApplyResult() }
         try run("UPDATE messages SET data = ? WHERE id = ?", [m.data, id])
-        return ApplyResult(message: try message(id: id))
+        return ApplyResult(message: try messageUnlocked(id: id))
     }
 
     private func remove(_ m: QueuedMessage) throws -> ApplyResult {
@@ -344,9 +461,11 @@ public final class LocalStore: @unchecked Sendable {
                 guard old != new, try scalar("SELECT COUNT(*) FROM bots WHERE id = ?", [old]) == 1 else { return false }
                 if try scalar("SELECT COUNT(*) FROM bots WHERE id = ?", [new]) == 1 {
                     try run("""
-                        UPDATE bots SET muted = MAX(muted, (SELECT muted FROM bots WHERE id = ?)),
+                        UPDATE bots SET muted_until = CASE WHEN MAX(muted, (SELECT muted FROM bots WHERE id = ?)) = 1 THEN 0
+                                                           ELSE MAX(muted_until, (SELECT muted_until FROM bots WHERE id = ?)) END,
+                                        muted = MAX(muted, (SELECT muted FROM bots WHERE id = ?)),
                                         pinned = MAX(pinned, (SELECT pinned FROM bots WHERE id = ?)) WHERE id = ?
-                        """, [old, old, new])
+                        """, [old, old, old, old, new])
                     try run("DELETE FROM bots WHERE id = ?", [old])
                 } else {
                     try run("UPDATE bots SET id = ? WHERE id = ?", [new, old])
@@ -423,31 +542,95 @@ public final class LocalStore: @unchecked Sendable {
         }
     }
 
-    public func setMuted(botID: String, _ muted: Bool) throws {
-        try locked { try run("UPDATE bots SET muted = ? WHERE id = ?", [muted, botID]) }
+    public func setMuted(botID: String, _ muted: Bool, until: Int64 = 0) throws {
+        try locked {
+            if until > 0 {
+                try run("UPDATE bots SET muted = 0, muted_until = ? WHERE id = ?", [until, botID])
+            } else {
+                try run("UPDATE bots SET muted = ?, muted_until = 0 WHERE id = ?", [muted, botID])
+            }
+        }
     }
 
     public func setPinned(botID: String, _ pinned: Bool) throws {
         try locked { try run("UPDATE bots SET pinned = ? WHERE id = ?", [pinned, botID]) }
     }
 
-    public func isMuted(botID: String) throws -> Bool {
-        try locked { try scalar("SELECT muted FROM bots WHERE id = ?", [botID]) == 1 }
+    public func isMuted(botID: String, now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) throws -> Bool {
+        try locked {
+            try scalar("SELECT CASE WHEN muted = 1 OR muted_until > ? THEN 1 ELSE 0 END FROM bots WHERE id = ?", [now, botID]) == 1
+        }
+    }
+
+    /// Device-local night Do Not Disturb settings (kept across `reset()`).
+    public var quietHours: QuietHours {
+        let raw = (try? locked { try query("SELECT value FROM meta WHERE key = 'dnd'") { $0.text(0) }.first ?? nil }).flatMap { $0 }
+        guard let raw else { return QuietHours() }
+        let parts = raw.split(separator: ",").compactMap { Int($0) }
+        guard parts.count == 4 else { return QuietHours() }
+        return QuietHours(enabled: parts[0] != 0, start: parts[1], end: parts[2], allowTimeSensitive: parts[3] != 0)
+    }
+
+    public func setQuietHours(_ q: QuietHours) throws {
+        let norm = QuietHours(enabled: q.enabled, start: q.start, end: q.end, allowTimeSensitive: q.allowTimeSensitive)
+        let encoded = "\(norm.enabled ? 1 : 0),\(norm.start),\(norm.end),\(norm.allowTimeSensitive ? 1 : 0)"
+        try locked {
+            try run("INSERT INTO meta (key, value) VALUES ('dnd', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [encoded])
+        }
+    }
+
+    /// Whether a notification for `botID` at `level` should be delivered silently right now
+    /// (bot permanently muted, temporarily snoozed, or within active quiet hours).
+    public func shouldSilence(botID: String, level: String = "", now: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
+                              calendar: Calendar = .autoupdatingCurrent) throws -> Bool {
+        if try isMuted(botID: botID, now: now) { return true }
+        let dnd = quietHours
+        let at = Date(timeIntervalSince1970: Double(now) / 1000.0)
+        if dnd.isActive(at: at, calendar: calendar) {
+            if dnd.allowTimeSensitive && level == "timeSensitive" { return false }
+            return true
+        }
+        return false
     }
 
     // MARK: reading
 
-    private static let messageCols = "id, bot_id, title, body, html, data, level, group_key, url, copy_text, icon, open_mode, image, parse_mode, silent, collapse_id, allow_queries, date, read"
+    private static let messageCols = "id, bot_id, title, body, html, data, level, group_key, url, copy_text, icon, open_mode, image, parse_mode, silent, collapse_id, allow_queries, date, read, starred"
+    private static let joinedMessageCols = "lm.id, lm.bot_id, lm.title, lm.body, lm.html, lm.data, lm.level, lm.group_key, lm.url, lm.copy_text, lm.icon, lm.open_mode, lm.image, lm.parse_mode, lm.silent, lm.collapse_id, lm.allow_queries, lm.date, lm.read, lm.starred"
+    private static let ftsMessageCols = "m.id, m.bot_id, m.title, m.body, m.html, m.data, m.level, m.group_key, m.url, m.copy_text, m.icon, m.open_mode, m.image, m.parse_mode, m.silent, m.collapse_id, m.allow_queries, m.date, m.read, m.starred"
 
-    private static func readMessage(_ r: Row) -> StoredMessage {
-        StoredMessage(id: r.int(0), botID: r.text(1) ?? "", title: r.text(2) ?? "", body: r.text(3) ?? "", html: r.text(4) ?? "",
-                      data: r.text(5) ?? "", level: r.text(6) ?? "", group: r.text(7) ?? "", url: r.text(8) ?? "",
-                      copy: r.text(9) ?? "", icon: r.text(10) ?? "", open: r.text(11) ?? "", image: r.text(12) ?? "", parseMode: r.text(13) ?? "",
-                      silent: r.int(14) != 0, collapseID: r.text(15) ?? "", allowQueries: r.int(16) != 0,
-                      date: r.int(17), read: r.int(18) != 0)
+    private static func readMessage(_ r: Row) -> StoredMessage { readMessage(r, offset: 0) }
+
+    private static func readMessage(_ r: Row, offset o: Int32) -> StoredMessage {
+        StoredMessage(id: r.int(o + 0), botID: r.text(o + 1) ?? "", title: r.text(o + 2) ?? "", body: r.text(o + 3) ?? "", html: r.text(o + 4) ?? "",
+                      data: r.text(o + 5) ?? "", level: r.text(o + 6) ?? "", group: r.text(o + 7) ?? "", url: r.text(o + 8) ?? "",
+                      copy: r.text(o + 9) ?? "", icon: r.text(o + 10) ?? "", open: r.text(o + 11) ?? "", image: r.text(o + 12) ?? "", parseMode: r.text(o + 13) ?? "",
+                      silent: r.int(o + 14) != 0, collapseID: r.text(o + 15) ?? "", allowQueries: r.int(o + 16) != 0,
+                      date: r.int(o + 17), read: r.int(o + 18) != 0, starred: r.int(o + 19) != 0)
+    }
+
+    public func setStarred(messageID: Int64, _ starred: Bool) throws {
+        try locked { try run("UPDATE messages SET starred = ? WHERE id = ?", [starred, messageID]) }
+    }
+
+    /// Starred messages (all bots when `botID` is nil), newest first.
+    public func starredMessages(botID: String? = nil, before: Int64? = nil, limit: Int = 50) throws -> [StoredMessage] {
+        let bound = before ?? Int64.max
+        return try locked {
+            if let botID {
+                return try query("SELECT \(Self.messageCols) FROM messages WHERE starred = 1 AND bot_id = ? AND id < ? ORDER BY id DESC LIMIT ?",
+                                 [botID, bound, limit], Self.readMessage)
+            }
+            return try query("SELECT \(Self.messageCols) FROM messages WHERE starred = 1 AND id < ? ORDER BY id DESC LIMIT ?",
+                             [bound, limit], Self.readMessage)
+        }
     }
 
     public func message(id: Int64) throws -> StoredMessage? {
+        try locked { try messageUnlocked(id: id) }
+    }
+
+    private func messageUnlocked(id: Int64) throws -> StoredMessage? {
         try query("SELECT \(Self.messageCols) FROM messages WHERE id = ?", [id], Self.readMessage).first
     }
 
@@ -486,17 +669,32 @@ public final class LocalStore: @unchecked Sendable {
         return out + "%"
     }
 
+    /// Quotes a literal substring for FTS5 MATCH (trigram indexes substrings of 3+ Unicode scalars).
+    static func ftsPhrase(_ q: String) -> String {
+        "\"" + q.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+    }
+
     /// Messages of every bot whose title or body contains `query` (case-insensitive for ASCII), newest first,
     /// older than `before` when given: one page of `limit`. An empty query matches nothing.
     public func search(_ query: String, before: Int64? = nil, limit: Int = 50) throws -> [StoredMessage] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [] }
-        let pattern = Self.likePattern(q)
+        let bound = before ?? Int64.max
         return try locked {
-            try self.query("""
+            if !ftsEnabled && !ftsUnavailable { ensureFTS() }
+            if ftsEnabled && q.unicodeScalars.count >= 3 && !q.unicodeScalars.contains("\0") {
+                return try self.query("""
+                    SELECT \(Self.ftsMessageCols) FROM messages_fts
+                    JOIN messages m ON m.id = messages_fts.rowid
+                    WHERE messages_fts MATCH ? AND m.id < ?
+                    ORDER BY m.id DESC LIMIT ?
+                    """, [Self.ftsPhrase(q), bound, limit], Self.readMessage)
+            }
+            let pattern = Self.likePattern(q)
+            return try self.query("""
                 SELECT \(Self.messageCols) FROM messages
                 WHERE id < ? AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') ORDER BY id DESC LIMIT ?
-                """, [before ?? Int64.max, pattern, pattern, limit], Self.readMessage)
+                """, [bound, pattern, pattern, limit], Self.readMessage)
         }
     }
 
@@ -524,10 +722,10 @@ public final class LocalStore: @unchecked Sendable {
         let cutoff = now - Int64(days) * 86_400_000
         return try locked {
             try transaction {
-                let ids = try query("SELECT notif_id FROM messages WHERE date < ? AND notif_id IS NOT NULL", [cutoff]) {
+                let ids = try query("SELECT notif_id FROM messages WHERE date < ? AND starred = 0 AND notif_id IS NOT NULL", [cutoff]) {
                     $0.text(0)
                 }.compactMap { $0 }
-                try run("DELETE FROM messages WHERE date < ?", [cutoff])
+                try run("DELETE FROM messages WHERE date < ? AND starred = 0", [cutoff])
                 return ids
             }
         }
@@ -590,20 +788,26 @@ public final class LocalStore: @unchecked Sendable {
     /// The chat list: pinned first, then by latest message.
     public func chats() throws -> [ChatSummary] {
         try locked {
-            let bots = try query("""
-                SELECT b.id, b.name, b.avatar, b.default_level, b.created_at, b.updated_at, b.muted, b.pinned,
-                       (SELECT COUNT(*) FROM messages m WHERE m.bot_id = b.id AND m.read = 0),
-                       (SELECT MAX(id) FROM messages m WHERE m.bot_id = b.id), b.encrypted
-                FROM bots b
+            let out = try query("""
+                SELECT b.id, b.name, b.avatar, b.default_level, b.created_at, b.updated_at, b.encrypted,
+                       b.muted, b.muted_until, b.pinned, b.unread,
+                       \(Self.joinedMessageCols)
+                FROM (
+                  SELECT id, name, avatar, default_level, created_at, updated_at, encrypted, muted, muted_until, pinned,
+                         (SELECT COUNT(*) FROM messages m WHERE m.bot_id = bots.id AND m.read = 0) AS unread,
+                         (SELECT MAX(m.id) FROM messages m WHERE m.bot_id = bots.id) AS last_id
+                  FROM bots
+                ) b
+                LEFT JOIN messages lm ON lm.id = b.last_id
                 """) { r in
-                (ChatSummary(bot: Self.readBot(r, encryptedColumn: 10),
-                             muted: r.int(6) != 0, pinned: r.int(7) != 0, last: nil, unread: Int(r.int(8))),
-                 r.isNull(9) ? nil : r.int(9))
-            }
-            var out: [ChatSummary] = []
-            for (var chat, lastID) in bots {
-                if let lastID { chat.last = try message(id: lastID) }
-                out.append(chat)
+                ChatSummary(
+                    bot: Self.readBot(r),
+                    muted: r.int(7) != 0,
+                    pinned: r.int(9) != 0,
+                    last: r.isNull(11) ? nil : Self.readMessage(r, offset: 11),
+                    unread: Int(r.int(10)),
+                    mutedUntil: r.int(8)
+                )
             }
             return out.sorted {
                 if $0.pinned != $1.pinned { return $0.pinned }
@@ -612,9 +816,9 @@ public final class LocalStore: @unchecked Sendable {
         }
     }
 
-    public func unreadTotal() throws -> Int {
+    public func unreadTotal(now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) throws -> Int {
         try locked {
-            Int(try scalar("SELECT COUNT(*) FROM messages m JOIN bots b ON b.id = m.bot_id WHERE m.read = 0 AND b.muted = 0") ?? 0)
+            Int(try scalar("SELECT COUNT(*) FROM messages m JOIN bots b ON b.id = m.bot_id WHERE m.read = 0 AND b.muted = 0 AND b.muted_until <= ?", [now]) ?? 0)
         }
     }
 
@@ -667,8 +871,8 @@ public final class LocalStore: @unchecked Sendable {
         try locked {
             try transaction {
                 let ids = try query("SELECT notif_id FROM messages WHERE notif_id IS NOT NULL") { $0.text(0) }.compactMap { $0 }
-                // The retention choice is about this phone, not the gateway: it stays.
-                try exec("DELETE FROM messages; DELETE FROM bots; DELETE FROM meta WHERE key <> 'retention';")
+                // The retention and quiet-hours choices are about this phone, not the gateway: they stay.
+                try exec("DELETE FROM messages; DELETE FROM bots; DELETE FROM meta WHERE key NOT IN ('retention', 'dnd');")
                 return ids
             }
         }

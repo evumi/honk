@@ -1,6 +1,6 @@
 // An in-memory stand-in for the native host, used when the app runs without
 // one (`nsh run App.tsx` on a desktop). Same names and shapes as NshBridge.
-import type { Bot, Chat, Message } from "./host";
+import type { Bot, Chat, Message, QuietHours } from "./host";
 import { appInfo } from "nsh";
 import { lang } from "./i18n";
 
@@ -110,7 +110,7 @@ const bots: Bot[] = [
 let nextId = 100;
 const msg = (botId: string, minutesAgo: number, m: Partial<Message>): Message => ({
   id: nextId++, botId, title: "", body: "", html: "", data: "", level: "active", group: "", url: "", copy: "",
-  icon: "", open: "", image: "", parseMode: "", silent: false, collapseId: "", allowQueries: false, date: now - minutesAgo * 6e4, read: false, ...m,
+  icon: "", open: "", image: "", parseMode: "", silent: false, collapseId: "", allowQueries: false, date: now - minutesAgo * 6e4, read: false, starred: false, ...m,
 });
 
 const messages: Message[] = [
@@ -180,9 +180,10 @@ function normalize(u: string): string | null {
 
 /** How long messages are kept, in days (0: forever); the demo prunes at once, as the hosts do. */
 let retentionDays = 0;
+let quietHours: QuietHours = { enabled: false, start: 23 * 60, end: 8 * 60, allowTimeSensitive: true };
 
 const localAvatars = new Map<string, string>();
-const flags = new Map<string, { muted: boolean; pinned: boolean }>();
+const flags = new Map<string, { muted: boolean; mutedUntil: number; pinned: boolean }>();
 const tokens = new Map<string, string>([["Bx7kQ2mT", "Bx7kQ2mT:bQx9fK2mT4vLr8Wz1pYs6NcHa3Ue0JdG"]]);
 
 function randomString(abc: string, n: number): string {
@@ -215,8 +216,9 @@ function chats(): Chat[] {
   return bots
     .map((bot) => {
       const own = messages.filter((m) => m.botId === bot.id);
-      const f = flags.get(bot.id) ?? { muted: false, pinned: false };
-      return { bot, ...f, unread: own.filter((m) => !m.read).length, last: own[own.length - 1] ?? null };
+      const f = flags.get(bot.id) ?? { muted: false, mutedUntil: 0, pinned: false };
+      const last = own[own.length - 1];
+      return { bot: { ...bot }, ...f, unread: own.filter((m) => !m.read).length, last: last ? { ...last } : null };
     })
     .sort((a, b) => (a.pinned !== b.pinned ? (a.pinned ? -1 : 1) : (b.last?.date ?? b.bot.createdAt) - (a.last?.date ?? a.bot.createdAt)));
 }
@@ -247,6 +249,10 @@ export async function demo<T>(name: string, args: unknown): Promise<T> {
         gateway = target;
         bots.splice(0, bots.length);
         messages.splice(0, messages.length);
+        tokens.clear();
+        keys.clear();
+        flags.clear();
+        localAvatars.clear();
         return { url: gateway, registered: true };
       }
       case "honk.devices.list":
@@ -260,7 +266,9 @@ export async function demo<T>(name: string, args: unknown): Promise<T> {
           bots.splice(0, bots.length);
           messages.splice(0, messages.length);
           tokens.clear();
+          keys.clear();
           flags.clear();
+          localAvatars.clear();
         } else {
           groupDevices.splice(i, 1);
         }
@@ -287,6 +295,7 @@ export async function demo<T>(name: string, args: unknown): Promise<T> {
         bots.splice(0, bots.length);
         messages.splice(0, messages.length);
         tokens.clear();
+        keys.clear();
         flags.clear();
         localAvatars.clear();
         return true;
@@ -298,9 +307,17 @@ export async function demo<T>(name: string, args: unknown): Promise<T> {
         if (a.around != null && own.some((m) => m.id === a.around)) {
           // About half newer, the rest older, as the hosts' window.
           const newer = own.filter((m) => m.id > a.around).slice(-Math.floor(limit / 2));
-          return [...newer, ...own.filter((m) => m.id <= a.around).slice(0, limit - newer.length)];
+          return [...newer, ...own.filter((m) => m.id <= a.around).slice(0, limit - newer.length)].map((m) => ({ ...m }));
         }
-        return own.filter((m) => a.around != null || a.before == null || m.id < a.before).slice(0, limit);
+        return own.filter((m) => a.around != null || a.before == null || m.id < a.before).slice(0, limit).map((m) => ({ ...m }));
+      }
+      case "honk.messages.starred": {
+        const limit = a.limit ?? 50;
+        return messages
+          .filter((m) => m.starred && (a.botId == null || m.botId === a.botId) && (a.before == null || m.id < a.before))
+          .sort((x, y) => y.id - x.id)
+          .slice(0, limit)
+          .map((m) => ({ ...m }));
       }
       case "honk.search": {
         const q = String(a.query ?? "").trim().toLowerCase();
@@ -308,7 +325,19 @@ export async function demo<T>(name: string, args: unknown): Promise<T> {
         return messages
           .filter((m) => (a.before == null || m.id < a.before) && `${m.title}\n${m.body}`.toLowerCase().includes(q))
           .sort((x, y) => y.id - x.id)
-          .slice(0, 50);
+          .slice(0, 50)
+          .map((m) => ({ ...m }));
+      }
+      case "honk.dnd.get":
+        return { ...quietHours };
+      case "honk.dnd.set": {
+        quietHours = {
+          enabled: !!a.enabled,
+          start: ((Number(a.start) % 1440) + 1440) % 1440,
+          end: ((Number(a.end) % 1440) + 1440) % 1440,
+          allowTimeSensitive: a.allowTimeSensitive !== false,
+        };
+        return { ...quietHours };
       }
       case "honk.retention.get":
         return retentionDays;
@@ -316,7 +345,7 @@ export async function demo<T>(name: string, args: unknown): Promise<T> {
         retentionDays = Number(a.days) || 0;
         if (retentionDays > 0) {
           const cutoff = Date.now() - retentionDays * 86_400_000;
-          for (let i = messages.length - 1; i >= 0; i--) if (messages[i].date < cutoff) messages.splice(i, 1);
+          for (let i = messages.length - 1; i >= 0; i--) if (messages[i].date < cutoff && !messages[i].starred) messages.splice(i, 1);
         }
         return retentionDays;
       }
@@ -341,12 +370,12 @@ export async function demo<T>(name: string, args: unknown): Promise<T> {
         bots.push(bot);
         const token = demoToken(bot.id);
         tokens.set(bot.id, token);
-        return { bot, token };
+        return { bot: { ...bot }, token };
       }
       case "honk.bot.update": {
         const bot = bots.find((b) => b.id === a.botId)!;
         Object.assign(bot, { name: a.name ?? bot.name, avatar: a.avatar ?? bot.avatar, defaultLevel: a.defaultLevel ?? bot.defaultLevel });
-        return bot;
+        return { ...bot };
       }
       case "honk.bot.token":
         return tokens.get(a.botId) ?? null;
@@ -375,20 +404,44 @@ export async function demo<T>(name: string, args: unknown): Promise<T> {
         if (bot) bot.encrypted = false;
         return true;
       }
-      case "honk.bot.delete":
-        bots.splice(bots.findIndex((b) => b.id === a.botId), 1);
+      case "honk.bot.delete": {
+        const idx = bots.findIndex((b) => b.id === a.botId);
+        if (idx >= 0) bots.splice(idx, 1);
+        for (let i = messages.length - 1; i >= 0; i--) if (messages[i].botId === a.botId) messages.splice(i, 1);
+        tokens.delete(a.botId);
+        keys.delete(a.botId);
+        flags.delete(a.botId);
         return true;
-      case "honk.bot.setMuted":
+      }
+      case "honk.bot.setMuted": {
+        const f = flags.get(a.botId) ?? { muted: false, mutedUntil: 0, pinned: false };
+        const until = Number(a.until) || 0;
+        if (until > 0) {
+          f.muted = false;
+          f.mutedUntil = until;
+        } else {
+          f.muted = !!a.muted;
+          f.mutedUntil = 0;
+        }
+        flags.set(a.botId, f);
+        return true;
+      }
       case "honk.bot.setPinned": {
-        const f = flags.get(a.botId) ?? { muted: false, pinned: false };
-        if ("muted" in a) f.muted = a.muted;
+        const f = flags.get(a.botId) ?? { muted: false, mutedUntil: 0, pinned: false };
         if ("pinned" in a) f.pinned = a.pinned;
         flags.set(a.botId, f);
         return true;
       }
-      case "honk.message.delete":
-        messages.splice(messages.findIndex((m) => m.id === a.messageId), 1);
+      case "honk.message.setStarred": {
+        const m = messages.find((x) => x.id === a.messageId);
+        if (m) m.starred = !!a.starred;
         return true;
+      }
+      case "honk.message.delete": {
+        const idx = messages.findIndex((m) => m.id === a.messageId);
+        if (idx >= 0) messages.splice(idx, 1);
+        return true;
+      }
       case "honk.chat.clear":
         for (let i = messages.length - 1; i >= 0; i--) if (messages[i].botId === a.botId) messages.splice(i, 1);
         return true;

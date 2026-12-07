@@ -490,6 +490,7 @@ class HonkService private constructor(context: Context) {
         if (incoming != null) main.post { incoming(info.botId, info.messageId) }
         val bot = store.bot(info.botId)
         val text = Banner.choose(stored, bot?.name, info, context.getString(R.string.new_notification))
+        val level = stored?.level?.takeIf { it.isNotEmpty() } ?: info.level.ifEmpty { bot?.defaultLevel.orEmpty() }
         notifier.show(
             Notifier.Content(
                 botId = info.botId,
@@ -500,9 +501,9 @@ class HonkService private constructor(context: Context) {
                 title = text.title,
                 body = text.body,
                 group = stored?.group ?: info.group,
-                level = stored?.level?.takeIf { it.isNotEmpty() } ?: info.level,
+                level = level,
                 date = stored?.date?.takeIf { it > 0 } ?: System.currentTimeMillis(),
-                muted = store.isMuted(info.botId) || incoming != null,
+                muted = store.shouldSilence(info.botId, level) || incoming != null,
                 url = stored?.url.orEmpty(),
                 copy = stored?.copy.orEmpty(),
                 open = stored?.open.orEmpty(),

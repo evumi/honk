@@ -98,7 +98,8 @@
     paint();
     new IntersectionObserver(function (entries) {
       clearInterval(id);
-      if (!entries[0] || !entries[0].isIntersecting) return;
+      var last = entries[entries.length - 1];
+      if (!last || !last.isIntersecting) return;
       id = setInterval(function () { on = on > total + 3 ? 0 : on + 1; paint(); }, 650);
     }).observe(box);
   }

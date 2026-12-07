@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { cleanup, signal, Text, View } from "nsh";
 import { AlertDialog, Input, NavPage } from "nsh/base";
 import { FormBody, Row, Section } from "../components";
 import { api, type Gateway, type GatewayTest, type PushRoute } from "../host";
@@ -17,11 +17,22 @@ export function GatewayPage() {
   const check = signal<Check>({ state: "idle" });
   const busy = signal(false);
 
-  void api.gateway().then((g) => {
-    current.set(g);
-    draft.set(g.url);
-    keyDraft.set(g.registerKey ?? "");
+  let alive = true;
+  let dirty = false;
+  let testSeq = 0;
+  cleanup(() => {
+    alive = false;
+    testSeq++;
   });
+
+  void api.gateway().then((g) => {
+    if (!alive) return;
+    current.set(g);
+    if (!dirty) {
+      draft.set(g.url);
+      keyDraft.set(g.registerKey ?? "");
+    }
+  }).catch(() => {});
 
   const normalized = () => draft().trim();
   const key = () => keyDraft().trim();
@@ -30,11 +41,16 @@ export function GatewayPage() {
   const changed = () => urlChanged() || keyChanged();
 
   const test = async () => {
-    if (!normalized()) return;
+    const url = normalized();
+    if (!url) return;
+    const seq = ++testSeq;
     check.set({ state: "checking" });
     try {
-      check.set({ state: "done", result: await api.testGateway(normalized()) });
+      const result = await api.testGateway(url);
+      if (!alive || seq !== testSeq) return;
+      check.set({ state: "done", result });
     } catch (e) {
+      if (!alive || seq !== testSeq) return;
       check.set({ state: "done", result: { ok: false, error: String((e as Error)?.message ?? e) } });
     }
   };
@@ -53,28 +69,40 @@ export function GatewayPage() {
     try {
       await api.setGateway(url, registerKey);
       await Promise.all([reload(), loadStatus()]);
-      nav.setRoutes([{ name: "home" }]);
+      if (alive) nav.setRoutes([{ name: "home" }]);
     } catch (e) {
-      await AlertDialog.show({ title: tr("切换失败"), description: String((e as Error)?.message ?? e), actions: [{ id: "ok", label: tr("好") }] });
+      if (alive) {
+        await AlertDialog.show({ title: tr("切换失败"), description: String((e as Error)?.message ?? e), actions: [{ id: "ok", label: tr("好") }] });
+      }
     } finally {
-      busy.set(false);
+      if (alive) busy.set(false);
     }
   };
 
   const save = async () => {
-    if (!changed() || busy()) return;
+    if (!changed() || busy() || check().state === "checking") return;
     // Check first, so a typo never wipes the device.
     await test();
+    if (!alive) return;
     const c = check();
     if (c.state !== "done" || !c.result.ok) return;
-    // The same gateway with another register key clears nothing: no question.
-    if (!urlChanged() || (await confirmSwitch(c.result.url ?? normalized()))) await apply(normalized(), key());
+    if (c.result.registerKeyRequired && !key()) return;
+    // The same gateway (after host normalization) with another register key clears nothing: no question.
+    const targetUrl = c.result.url ?? normalized();
+    const urlActuallyChanged = current() != null && targetUrl !== current()!.url;
+    if (urlActuallyChanged) {
+      const ok = await confirmSwitch(targetUrl);
+      if (!alive || !ok) return;
+    }
+    await apply(normalized(), key());
   };
 
   const restore = async () => {
     const g = current();
     if (!g || !g.custom || busy()) return;
-    if (await confirmSwitch(g.defaultURL)) await apply(null);
+    const ok = await confirmSwitch(g.defaultURL);
+    if (!alive || !ok) return;
+    await apply(null);
   };
 
   const routeLabel = (r: PushRoute) => (r === "direct" ? tr("直连") : r === "relay" ? tr("经中继") : tr("关闭"));
@@ -132,6 +160,8 @@ export function GatewayPage() {
                 testID="gateway-url"
                 value={draft()}
                 onChange={({ value }) => {
+                  dirty = true;
+                  testSeq++;
                   draft.set(value);
                   check.set({ state: "idle" });
                 }}
@@ -181,7 +211,10 @@ export function GatewayPage() {
               <Input
                 testID="register-key"
                 value={keyDraft()}
-                onChange={({ value }) => keyDraft.set(value)}
+                onChange={({ value }) => {
+                  dirty = true;
+                  keyDraft.set(value);
+                }}
                 placeholder={tr("可选")}
                 autoCapitalize="none"
                 autoCorrect={false}

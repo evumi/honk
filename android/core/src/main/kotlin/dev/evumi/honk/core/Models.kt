@@ -12,6 +12,8 @@ import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import java.util.Calendar
+import java.util.TimeZone
 
 /** Bot ids: short random strings (`aZ3kQ9xT`). Gateways before v2 sent integers. */
 object BotIds {
@@ -86,6 +88,8 @@ data class QueuedMessage(
      * [LocalStore] marks the stored row so real content can replace it later.
      */
     @Transient val placeholder: Boolean = false,
+    /** Preserved across local archive export/import; never sent by the gateway. */
+    val starred: Boolean = false,
 ) {
     @Serializable
     enum class Kind {
@@ -126,6 +130,7 @@ data class StoredMessage(
     val read: Boolean,
     /** The sender let the card's `request()` reach the bot. */
     val allowQueries: Boolean = false,
+    val starred: Boolean = false,
 )
 
 /** One row of the chat list: a bot with its latest message and unread count. */
@@ -135,7 +140,40 @@ data class ChatSummary(
     val pinned: Boolean,
     val last: StoredMessage?,
     val unread: Int,
+    /** Unix milliseconds until which the bot is snoozed; 0 when not snoozed. */
+    val mutedUntil: Long = 0L,
 )
+
+/** Device-local quiet hours (night Do Not Disturb). */
+data class QuietHours(
+    val enabled: Boolean = false,
+    /** Start time as minutes since midnight in local time (0..1439). */
+    val start: Int = 23 * 60,
+    /** End time as minutes since midnight in local time (0..1439). */
+    val end: Int = 8 * 60,
+    /** Whether `timeSensitive` notifications still break through during quiet hours. */
+    val allowTimeSensitive: Boolean = true,
+) {
+    fun normalized(): QuietHours = QuietHours(
+        enabled = enabled,
+        start = ((start % 1440) + 1440) % 1440,
+        end = ((end % 1440) + 1440) % 1440,
+        allowTimeSensitive = allowTimeSensitive,
+    )
+
+    fun isActive(minuteOfDay: Int): Boolean {
+        val n = normalized()
+        if (!n.enabled || n.start == n.end) return false
+        val m = ((minuteOfDay % 1440) + 1440) % 1440
+        return if (n.start < n.end) m >= n.start && m < n.end else m >= n.start || m < n.end
+    }
+
+    fun isActive(atMs: Long = System.currentTimeMillis(), zone: TimeZone = TimeZone.getDefault()): Boolean {
+        val cal = Calendar.getInstance(zone)
+        cal.timeInMillis = atMs
+        return isActive(cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE))
+    }
+}
 
 /** What applying a queued item changed. */
 data class ApplyResult(

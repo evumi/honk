@@ -40,13 +40,17 @@ var kinds = map[string]Func{
 	"alertmanager": Alertmanager,
 	"grafana":      Grafana,
 	"github":       GitHub,
+	"gitlab":       GitLab,
+	"sentry":       Sentry,
+	"uptimekuma":   UptimeKuma,
+	"stripe":       Stripe,
 	"bark":         Bark,
 	"json":         JSON,
 }
 
 // Kinds lists the supported kind names.
 func Kinds() []string {
-	return []string{"slack", "alertmanager", "grafana", "github", "bark", "json"}
+	return []string{"slack", "alertmanager", "grafana", "github", "gitlab", "sentry", "uptimekuma", "stripe", "bark", "json"}
 }
 
 // overridable query parameters: a sender that cannot shape the payload can
@@ -83,17 +87,35 @@ func Convert(kind string, r Request) (url.Values, error) {
 	return out, nil
 }
 
-// Limits of sendMessage (api.maxGroup, api.maxURL): a hook event that exceeds
-// them would be rejected as a whole, so the optional fields are fitted here.
+// Limits of sendMessage (api.maxTitle, api.maxBody, api.maxGroup, api.maxURL, api.maxCollapseID):
+// a hook event that exceeds them would be rejected as a whole, so fields are fitted here.
 const (
-	maxGroup = 64
-	maxURL   = 2048
+	maxTitle      = 256
+	maxBody       = 4096
+	maxGroup      = 64
+	maxURL        = 2048
+	maxCollapseID = 128
 )
 
-// sanitize fits the optional group and url to what sendMessage accepts: group
-// is cut to maxGroup bytes on a UTF-8 boundary, and a url that is too long or
-// not an absolute http(s) URL is dropped (the message is still worth sending).
+// sanitize fits optional and text fields to what sendMessage accepts so a long
+// upstream field never causes an entire webhook delivery to be rejected.
 func sanitize(v url.Values) {
+	if t := v.Get("title"); utf8.RuneCountInString(t) > maxTitle {
+		v.Set("title", trunc(t, maxTitle))
+	}
+	if b := v.Get("body"); utf8.RuneCountInString(b) > maxBody {
+		v.Set("body", trunc(b, maxBody))
+	}
+	if cp := v.Get("copy"); utf8.RuneCountInString(cp) > maxBody {
+		v.Set("copy", trunc(cp, maxBody))
+	}
+	if id := v.Get("id"); len(id) > maxCollapseID {
+		id = id[:maxCollapseID]
+		for id != "" && !utf8.ValidString(id) {
+			id = id[:len(id)-1]
+		}
+		v.Set("id", id)
+	}
 	if g := v.Get("group"); len(g) > maxGroup {
 		g = g[:maxGroup]
 		for g != "" && !utf8.ValidString(g) {

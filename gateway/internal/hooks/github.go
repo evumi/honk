@@ -104,24 +104,61 @@ func GitHub(r Request) (url.Values, error) {
 			body += "\n" + firstLine(msg)
 		}
 		v.Set("body", body)
+		color := "#64748b"
 		switch w.Conclusion {
 		case "failure", "timed_out", "startup_failure":
 			v.Set("level", "timeSensitive")
+			color = "#d92d20"
+		case "success":
+			v.Set("level", "active")
+			color = "#12b76a"
 		case "":
 			v.Set("level", "passive") // still running
+			color = "#d97706"
 		default:
 			v.Set("level", "active")
 		}
 		set(v, "url", w.HTMLURL)
+		v.Set("html", renderCard(cardSpec{
+			Badge:   strings.ToUpper(state),
+			Color:   color,
+			Meta:    fmt.Sprintf("#%d · %s", w.RunNumber, w.HeadBranch),
+			Title:   firstNonEmpty(w.Name, repo),
+			Summary: firstLine(msg),
+			Fields: []cardField{
+				{Label: "Repo", Value: repo},
+				{Label: "Branch", Value: w.HeadBranch},
+			},
+			Link:    w.HTMLURL,
+			LinkTxt: "View run",
+		}))
 	case event == "release" && p.Release != nil:
 		rel := p.Release
 		v.Set("title", trunc(fmt.Sprintf("%s %s %s", repo, firstNonEmpty(rel.Name, rel.TagName), p.Action), 250))
 		v.Set("body", trunc(firstNonEmpty(rel.Body, rel.TagName), 1000))
 		set(v, "url", rel.HTMLURL)
 		set(v, "copy", rel.TagName)
+		badge, color := "RELEASE", "#7c3aed"
 		if rel.Prerelease || rel.Draft {
 			v.Set("level", "passive")
+			badge, color = "PRERELEASE", "#d97706"
+			if rel.Draft {
+				badge, color = "DRAFT", "#64748b"
+			}
 		}
+		v.Set("html", renderCard(cardSpec{
+			Badge:   badge,
+			Color:   color,
+			Meta:    rel.TagName,
+			Title:   firstNonEmpty(rel.Name, rel.TagName),
+			Summary: firstLine(rel.Body),
+			Fields: []cardField{
+				{Label: "Repo", Value: repo},
+				{Label: "Tag", Value: rel.TagName},
+			},
+			Link:    rel.HTMLURL,
+			LinkTxt: "View release",
+		}))
 	case (event == "issues" && p.Issue != nil) || (event == "pull_request" && p.PullRequest != nil):
 		it, kind := p.Issue, "issue"
 		if event == "pull_request" {
@@ -132,25 +169,65 @@ func GitHub(r Request) (url.Values, error) {
 		}
 		v.Set("id", ghID(event, repo, fmt.Sprint(it.Number)))
 		v.Set("title", trunc(fmt.Sprintf("%s %s #%d %s", repo, kind, it.Number, p.Action), 250))
-		v.Set("body", trunc(fmt.Sprintf("%s (by %s)", it.Title, firstNonEmpty(it.User.Login, p.Sender.Login)), 1000))
+		author := firstNonEmpty(it.User.Login, p.Sender.Login)
+		v.Set("body", trunc(fmt.Sprintf("%s (by %s)", it.Title, author), 1000))
 		set(v, "url", it.HTMLURL)
 		v.Set("level", "passive")
+		color := "#2563eb"
+		switch p.Action {
+		case "merged":
+			color = "#7c3aed"
+		case "opened", "reopened":
+			color = "#12b76a"
+		case "closed":
+			color = "#64748b"
+		}
+		v.Set("html", renderCard(cardSpec{
+			Badge: strings.ToUpper(kind + " " + p.Action),
+			Color: color,
+			Meta:  fmt.Sprintf("#%d", it.Number),
+			Title: it.Title,
+			Fields: []cardField{
+				{Label: "Repo", Value: repo},
+				{Label: "Author", Value: author},
+			},
+			Link:    it.HTMLURL,
+			LinkTxt: "View " + kind,
+		}))
 	case event == "push":
 		branch := strings.TrimPrefix(p.Ref, "refs/heads/")
+		badge, color := "PUSH", "#2563eb"
 		switch {
 		case p.Deleted:
 			v.Set("title", fmt.Sprintf("%s: %s deleted", repo, branch))
+			badge, color = "DELETED", "#d92d20"
 		default:
 			n := len(p.Commits)
 			v.Set("title", trunc(fmt.Sprintf("%s: %d commit(s) to %s", repo, n, branch), 250))
 		}
-		body := "by " + firstNonEmpty(p.Pusher.Name, p.Sender.Login)
+		pusher := firstNonEmpty(p.Pusher.Name, p.Sender.Login)
+		body := "by " + pusher
+		summary := ""
 		if p.HeadCommit != nil {
-			body += "\n" + firstLine(p.HeadCommit.Message)
+			summary = firstLine(p.HeadCommit.Message)
+			body += "\n" + summary
 		}
 		v.Set("body", body)
 		set(v, "url", p.Compare)
 		v.Set("level", "passive")
+		v.Set("html", renderCard(cardSpec{
+			Badge:   badge,
+			Color:   color,
+			Meta:    branch,
+			Title:   v.Get("title"),
+			Summary: summary,
+			Fields: []cardField{
+				{Label: "By", Value: pusher},
+				{Label: "Commits", Value: fmt.Sprint(len(p.Commits))},
+			},
+			Link:    p.Compare,
+			LinkTxt: "Compare",
+		}))
 	default:
 		v.Set("title", trunc(strings.TrimSpace(fmt.Sprintf("%s %s %s", repo, event, p.Action)), 250))
 		v.Set("body", fmt.Sprintf("%s event by %s", event, firstNonEmpty(p.Sender.Login, "GitHub")))
