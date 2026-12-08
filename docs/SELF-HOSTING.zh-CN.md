@@ -66,7 +66,7 @@ honk.example.com {
 
 ## 4. 推送和中继
 
-APNs 和 FCM 只投递用已安装 App 的凭据签名的推送，你的网关没有这些凭据，所以用**推送中继**：每条推送变成一次对中继的 HTTP 请求，默认是官方网关 `https://honk.bunship.site/`，中继把它交给 Apple 或 Google，再把结果告诉你的网关。其他都不变：App 只和你的网关打交道，队列和每条消息都在你的网关里。
+APNs 和 FCM 只投递用已安装 App 的凭据签名的推送，你的网关没有这些凭据，所以用**推送中继**：每条推送变成一次对中继的 HTTP 请求，默认是官方网关 `https://honk.evumi.dev/`，中继把它交给 Apple 或 Google，再把结果告诉你的网关。其他都不变：App 只和你的网关打交道，队列和每条消息都在你的网关里。
 
 中继能看到什么（也就是 Apple 和 Google 通过它能看到什么）：
 
@@ -78,7 +78,7 @@ APNs 和 FCM 只投递用已安装 App 的凭据签名的推送，你的网关�
 启动日志写得很明白：
 
 ```
-level=WARN msg="no push credentials for ios: pushes go through the relay https://honk.bunship.site (push token, message id and bot id pass through it; banner text does not); set HONK_APNS_KEY_FILE to push directly or HONK_RELAY_URL=off to turn this off" platform=ios
+level=WARN msg="no push credentials for ios: pushes go through the relay https://honk.evumi.dev (push token, message id and bot id pass through it; banner text does not); set HONK_APNS_KEY_FILE to push directly or HONK_RELAY_URL=off to turn this off" platform=ios
 ```
 
 中继是免费的便利服务；网关滥用（大量发往失效 token）时会被拒绝，限流规则由运营方定。见[隐私政策](../PRIVACY.md)。

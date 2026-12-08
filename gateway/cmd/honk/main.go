@@ -108,6 +108,9 @@ func run(log *slog.Logger) error {
 		log.Info("serving as a push relay", "ios", direct.APNs != nil, "android", direct.FCM != nil,
 			"rate", cfg.RelayRate, "burst", cfg.RelayBurst, "token_per_minute", cfg.RelayTokenPerMinute)
 	}
+	if len(cfg.RedirectHosts) > 0 {
+		log.Info("redirecting legacy site hosts", "hosts", cfg.RedirectHosts, "canonical", cfg.CanonicalURL)
+	}
 
 	srv := api.New(st, router, log, api.Options{
 		Version: version, MessageTTL: cfg.MessageTTL, SendRate: cfg.SendRate, SendBurst: cfg.SendBurst,
@@ -120,6 +123,8 @@ func run(log *slog.Logger) error {
 		WebhookAllowPrivate: cfg.WebhookAllowPrivate,
 		TrustedProxies:      cfg.TrustedProxies,
 		Site:                site(cfg.Site),
+		CanonicalURL:        cfg.CanonicalURL,
+		RedirectHosts:       cfg.RedirectHosts,
 	})
 	httpSrv := &http.Server{
 		Addr:              cfg.Addr,

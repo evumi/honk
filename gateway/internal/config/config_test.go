@@ -45,7 +45,7 @@ func TestRelayConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.RelayURL != "https://honk.bunship.site/" || c.RelayServe || c.RelayRate != 10 || c.RelayBurst != 100 || c.RelayTokenPerMinute != 60 {
+	if c.RelayURL != "https://honk.evumi.dev/" || c.RelayServe || c.RelayRate != 10 || c.RelayBurst != 100 || c.RelayTokenPerMinute != 60 {
 		t.Errorf("defaults = %+v", c)
 	}
 	// No credentials: both platforms go through the relay, without banner text.
@@ -98,6 +98,53 @@ func TestRelayConfigErrors(t *testing.T) {
 			t.Setenv(k, v)
 			if _, err := Load(); err == nil {
 				t.Errorf("%s=%s accepted", k, v)
+			}
+		})
+	}
+}
+
+func TestCanonicalRedirectConfig(t *testing.T) {
+	t.Run("valid", func(t *testing.T) {
+		t.Setenv("HONK_CANONICAL_URL", "HTTPS://Honk.Evumi.Dev/")
+		t.Setenv("HONK_REDIRECT_HOSTS", " Honk.Bunship.Site. , legacy.example.com, honk.bunship.site ")
+		c, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.CanonicalURL != "https://honk.evumi.dev" {
+			t.Errorf("CanonicalURL = %q", c.CanonicalURL)
+		}
+		if len(c.RedirectHosts) != 2 || c.RedirectHosts[0] != "honk.bunship.site" || c.RedirectHosts[1] != "legacy.example.com" {
+			t.Errorf("RedirectHosts = %v", c.RedirectHosts)
+		}
+	})
+	t.Run("missing canonical", func(t *testing.T) {
+		t.Setenv("HONK_REDIRECT_HOSTS", "honk.bunship.site")
+		if _, err := Load(); err == nil {
+			t.Error("HONK_REDIRECT_HOSTS without HONK_CANONICAL_URL accepted")
+		}
+	})
+	t.Run("redirect loop rejected", func(t *testing.T) {
+		t.Setenv("HONK_CANONICAL_URL", "https://honk.evumi.dev")
+		t.Setenv("HONK_REDIRECT_HOSTS", "honk.evumi.dev")
+		if _, err := Load(); err == nil {
+			t.Error("self-redirect host accepted")
+		}
+	})
+	for name, envs := range map[string]map[string]string{
+		"bad scheme":      {"HONK_CANONICAL_URL": "ftp://honk.evumi.dev"},
+		"with path":       {"HONK_CANONICAL_URL": "https://honk.evumi.dev/sub"},
+		"with query":      {"HONK_CANONICAL_URL": "https://honk.evumi.dev?a=1"},
+		"host with port":  {"HONK_CANONICAL_URL": "https://honk.evumi.dev", "HONK_REDIRECT_HOSTS": "old.example.com:443"},
+		"host as url":     {"HONK_CANONICAL_URL": "https://honk.evumi.dev", "HONK_REDIRECT_HOSTS": "https://old.example.com"},
+		"host with space": {"HONK_CANONICAL_URL": "https://honk.evumi.dev", "HONK_REDIRECT_HOSTS": "old example.com"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for k, v := range envs {
+				t.Setenv(k, v)
+			}
+			if _, err := Load(); err == nil {
+				t.Errorf("%s accepted: %v", name, envs)
 			}
 		})
 	}

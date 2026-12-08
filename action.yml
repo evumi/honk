@@ -10,7 +10,7 @@ inputs:
     description: Bot token (<bot id>:<secret>). Keep it in a repository secret.
     required: true
   url:
-    description: Gateway base URL, e.g. https://honk.example.com
+    description: Gateway base URL, e.g. https://honk.evumi.dev
     required: true
   title:
     description: Title

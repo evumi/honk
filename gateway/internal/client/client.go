@@ -24,7 +24,7 @@ import (
 
 // Config says which gateway and bot to talk to.
 type Config struct {
-	URL   string `json:"url"`   // gateway base URL, e.g. https://honk.example.com
+	URL   string `json:"url"`   // gateway base URL, e.g. https://honk.evumi.dev
 	Token string `json:"token"` // bot token, <bot id>:<secret>
 	Key   string `json:"key"`   // optional base64 end-to-end key for --key
 }

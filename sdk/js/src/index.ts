@@ -132,7 +132,7 @@ export interface WebhookInfo {
 export type QueryHandler = (query: WidgetQuery, ctx: { signal: AbortSignal }) => unknown;
 
 export interface HonkOptions {
-  /** The gateway's base URL, e.g. https://honk.example.com. */
+  /** The gateway's base URL, e.g. https://honk.evumi.dev. */
   url: string;
   /** The bot token, `<bot id>:<secret>`. */
   token: string;

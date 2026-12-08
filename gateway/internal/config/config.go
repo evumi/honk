@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/evumi/honk/gateway/internal/api"
@@ -46,6 +47,14 @@ type Config struct {
 	// Site (HONK_SITE) serves the landing page at / and the API docs at
 	// /docs. Default true.
 	Site bool
+	// CanonicalURL (HONK_CANONICAL_URL) is the primary origin (e.g.
+	// https://honk.evumi.dev) that RedirectHosts redirect web page visits to.
+	CanonicalURL string
+	// RedirectHosts (HONK_REDIRECT_HOSTS): comma-separated legacy hostnames
+	// (e.g. honk.bunship.site) whose GET/HEAD visits to / and /docs redirect
+	// permanently (308) to CanonicalURL while API/bot routes stay served
+	// directly for backward compatibility.
+	RedirectHosts []string
 
 	// TrustedProxies (HONK_TRUSTED_PROXIES): comma-separated CIDRs whose
 	// X-Forwarded-For / X-Real-IP are believed for per-IP limits. Empty means
@@ -108,7 +117,7 @@ type FCM struct {
 }
 
 // officialRelayURL is the relay run by the Honk project.
-const officialRelayURL = "https://honk.bunship.site/"
+const officialRelayURL = "https://honk.evumi.dev/"
 
 // Load reads the configuration from the environment.
 func Load() (Config, error) {
@@ -197,6 +206,32 @@ func Load() (Config, error) {
 			return c, fmt.Errorf("HONK_SITE: %w", err)
 		}
 	}
+	if v := strings.TrimSpace(os.Getenv("HONK_CANONICAL_URL")); v != "" {
+		u, err := url.Parse(v)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+			return c, fmt.Errorf("HONK_CANONICAL_URL: want an http(s) origin without path or query, got %q", v)
+		}
+		c.CanonicalURL = strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
+	}
+	if v := os.Getenv("HONK_REDIRECT_HOSTS"); v != "" {
+		hosts, err := parseRedirectHosts(v)
+		if err != nil {
+			return c, fmt.Errorf("HONK_REDIRECT_HOSTS: %w", err)
+		}
+		c.RedirectHosts = hosts
+	}
+	if len(c.RedirectHosts) > 0 {
+		if c.CanonicalURL == "" {
+			return c, fmt.Errorf("HONK_REDIRECT_HOSTS requires HONK_CANONICAL_URL")
+		}
+		cu, _ := url.Parse(c.CanonicalURL)
+		canonicalHost := strings.ToLower(strings.TrimSuffix(cu.Hostname(), "."))
+		for _, h := range c.RedirectHosts {
+			if h == canonicalHost {
+				return c, fmt.Errorf("HONK_REDIRECT_HOSTS: %q matches HONK_CANONICAL_URL host (would loop)", h)
+			}
+		}
+	}
 	if v := os.Getenv("HONK_APNS_SANDBOX"); v != "" {
 		if c.APNs.Sandbox, err = strconv.ParseBool(v); err != nil {
 			return c, fmt.Errorf("HONK_APNS_SANDBOX: %w", err)
@@ -260,6 +295,29 @@ func env(key, def string) string {
 		return v
 	}
 	return def
+}
+
+func parseRedirectHosts(raw string) ([]string, error) {
+	seen := map[string]struct{}{}
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(part), "."))
+		if h == "" {
+			continue
+		}
+		if strings.ContainsAny(h, " \t/:?#@") {
+			return nil, fmt.Errorf("want bare hostname without scheme or port, got %q", part)
+		}
+		u, err := url.Parse("https://" + h)
+		if err != nil || u.Hostname() == "" || u.Port() != "" || u.Hostname() != h {
+			return nil, fmt.Errorf("invalid hostname %q", part)
+		}
+		if _, dup := seen[h]; !dup {
+			seen[h] = struct{}{}
+			out = append(out, h)
+		}
+	}
+	return out, nil
 }
 
 func duration(key string, def time.Duration) (time.Duration, error) {

@@ -66,7 +66,7 @@ Then, in the app: Settings, Gateway, enter `https://honk.example.com/`, "Test co
 
 ## 4. Pushes and the relay
 
-APNs and FCM only deliver pushes signed with the credentials of the app that is installed. Your gateway does not have those credentials, so it uses a **push relay**: for each push it sends one HTTP request to the relay, by default the official gateway at `https://honk.bunship.site/`, which hands it to Apple or Google and tells your gateway what happened. Nothing else changes: the app talks to your gateway, and your gateway keeps the queue and every message.
+APNs and FCM only deliver pushes signed with the credentials of the app that is installed. Your gateway does not have those credentials, so it uses a **push relay**: for each push it sends one HTTP request to the relay, by default the official gateway at `https://honk.evumi.dev/`, which hands it to Apple or Google and tells your gateway what happened. Nothing else changes: the app talks to your gateway, and your gateway keeps the queue and every message.
 
 What the relay sees (and what Apple and Google see through it):
 
@@ -78,7 +78,7 @@ Set `HONK_PUSH_CONTENT=full` to put the bot name, title and body in relayed push
 The start-up log says it plainly:
 
 ```
-level=WARN msg="no push credentials for ios: pushes go through the relay https://honk.bunship.site (push token, message id and bot id pass through it; banner text does not); set HONK_APNS_KEY_FILE to push directly or HONK_RELAY_URL=off to turn this off" platform=ios
+level=WARN msg="no push credentials for ios: pushes go through the relay https://honk.evumi.dev (push token, message id and bot id pass through it; banner text does not); set HONK_APNS_KEY_FILE to push directly or HONK_RELAY_URL=off to turn this off" platform=ios
 ```
 
 The relay is a free convenience; it can refuse a gateway that misuses it (many pushes to dead tokens), and its operator sets the rate limits. See the [privacy policy](../PRIVACY.md).

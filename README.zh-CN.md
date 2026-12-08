@@ -1,6 +1,6 @@
 # Honk
 
-[English](README.md)
+[English](README.md) · [官网与文档](https://honk.evumi.dev)
 
 ![Honk：会话列表、带卡片的会话、新建 Bot、Bot 设置](docs/screenshots/zh.png)
 
@@ -91,7 +91,7 @@ docker run -p 8080:8080 -v honk-data:/data \
 | `HONK_APNS_SANDBOX` | `false` | 用 APNs 开发环境，开发版构建要设为 true |
 | `HONK_FCM_CREDENTIALS_FILE` | | Firebase service account JSON；不设就不推 Android |
 | `HONK_PUSH_QUEUE` / `HONK_PUSH_WORKERS` | `1024` / `16` | 推送队列最多排几条（满了就丢弃并计数）/ 同时在发的推送数 |
-| `HONK_RELAY_URL` | `https://honk.bunship.site/` | 没配直连凭据的平台走这个推送中继；`off` 关闭（该平台就收不到推送）。见[推送中继](#推送中继) |
+| `HONK_RELAY_URL` | `https://honk.evumi.dev/` | 没配直连凭据的平台走这个推送中继；`off` 关闭（该平台就收不到推送）。见[推送中继](#推送中继) |
 | `HONK_RELAY_SERVE` | `false` | 对外提供 `/v1/relay/*`；至少一个平台配了直连凭据才能开，否则拒绝启动 |
 | `HONK_PUSH_CONTENT` | 直连 `full`，中继 `none` | `full` 在推送里带 bot 名称、标题、正文，`none` 只带 id（APNs 在设备拉到消息之前显示“新通知”）。设了就对两条路径都生效 |
 | `HONK_RELAY_RATE` / `HONK_RELAY_BURST` | `10` / `100` | 中继端：每个自建网关每秒条数 / 突发 |
@@ -101,12 +101,13 @@ docker run -p 8080:8080 -v honk-data:/data \
 | `HONK_LOG_FORMAT` | `text` | 设成 `json` 输出结构化日志 |
 | `HONK_LOG_LEVEL` | `info` | 设成 `debug` 会再记录每个请求（路径里的 bot token 不会出现在日志里） |
 | `HONK_SITE` | `true` | 在 `/` 提供首页、在 `/docs` 提供 API 文档（`false`：两者都是 404） |
+| `HONK_CANONICAL_URL` / `HONK_REDIRECT_HOSTS` | | 可选域名迁移重定向：`HONK_REDIRECT_HOSTS`（逗号分隔旧域名）上对 `/` 和 `/docs` 的 `GET`/`HEAD` 访问返回 `308 Permanent Redirect` 到 `HONK_CANONICAL_URL`，同时 `/v1/*`、`/bot*` 和 `/healthz` 照常直出以保持老客户端与 webhook 兼容 |
 
 `/metrics` 有 `honk_messages_total{kind}`、`honk_pushes_total{platform,route,result}`（`route` 为 `direct` 或 `relay`；结果是 `ok`、`retry`、`token_gone`、`failed`）、中继上的 `honk_relay_requests_total{result}` 和 `honk_relay_pushes_total{platform}`、`honk_push_retries_total`、`honk_push_dropped_total{reason}`、`honk_http_requests_total{class}`，以及量表 `honk_devices`、`honk_bots`、`honk_push_queue_length`。
 
 ## 推送中继
 
-APNs 和 FCM 只接受带已发布 App 凭据签名的推送，自建网关手里没有这些凭据。某个平台没有凭据时，网关把每条推送换成一次对中继（默认是官方网关 `https://honk.bunship.site/`）的 HTTP 请求，由中继交给 APNs 或 FCM 并把结果返回。App 仍然只和你自己的网关打交道，注册流程不变。启动日志会写明每个平台走哪条路。
+APNs 和 FCM 只接受带已发布 App 凭据签名的推送，自建网关手里没有这些凭据。某个平台没有凭据时，网关把每条推送换成一次对中继（默认是官方网关 `https://honk.evumi.dev/`）的 HTTP 请求，由中继交给 APNs 或 FCM 并把结果返回。App 仍然只和你自己的网关打交道，注册流程不变。启动日志会写明每个平台走哪条路。
 
 1. 发送方在你的网关上调用 `sendMessage`，队列和内容都在你的网关里。
 2. 你的网关把 push token、`msg_id`、bot id、打扰级别和哈希过的 collapse key 发给中继。
@@ -153,7 +154,7 @@ APNs 和 FCM 只接受带已发布 App 凭据签名的推送，自建网关手�
 没带 `parse_mode` 时，正文里的 `https://` 链接可以点。通知上有 `copy` 时带「复制」，有 `url` 时带「打开链接」，总有「标为已读」。
 
 ```bash
-curl https://honk.example.com/bot$TOKEN/sendMessage \
+curl https://honk.evumi.dev/bot$TOKEN/sendMessage \
   -d title="部署成功" -d body="sub2api / sluice 已上线" -d id=dep-42 \
   --data-urlencode 'html=<div><b>{{status}}</b></div>' -d 'data={"status":"已上线"}'
 ```
@@ -244,14 +245,14 @@ App 把内联 SVG（`svg`、`g`、各种图形、`text`/`tspan`、渐变、`symb
 每个 `v*` 版本都会为 Linux、macOS 和 Windows（amd64 与 arm64）发布预编译的 `honk`（`.github/workflows/gateway-release.yml`）。macOS 和 Linux 上：
 
 ```bash
-curl -fsSL https://honk.example.com/install.sh | sh
+curl -fsSL https://honk.evumi.dev/install.sh | sh
 ```
 
 每个网关都在 `/install.sh` 提供这个脚本（即 `gateway/internal/web/site/install.sh`）。它从最新的 GitHub Release 下载 `honk_<os>_<arch>.tar.gz`，用 `honk_checksums.txt` 校验后装到 `/usr/local/bin`；不可写时装到已在 `PATH` 里的 `~/.local/bin` 或 `~/bin`（都不在时会提示该改哪个 shell 配置文件）；再运行一次就是升级。默认取最新的、带有命令行文件的版本。`HONK_VERSION=v1.2.3` 指定版本，`HONK_INSTALL_DIR` 指定目录，`HONK_DOWNLOAD_URL` 指定镜像目录（放某一个版本的文件，不能和 `HONK_VERSION` 同时用）。Windows 从 Releases 页面下载 `honk_windows_amd64.zip` 解压即可。其他方式：`docker run --rm -e HONK_URL -e HONK_TOKEN ghcr.io/evumi/honk-gateway send …`（镜像的入口就是 `honk`）、`go install github.com/evumi/honk/gateway/cmd/honk@latest`（Go 1.26），或在 `gateway/` 里 `make build`（得到 `bin/honk`）。`honk version` 显示版本。
 
 
 ```bash
-export HONK_URL=https://honk.example.com HONK_TOKEN=aZ3kQ9xT:Gw2K7mx…
+export HONK_URL=https://honk.evumi.dev HONK_TOKEN=aZ3kQ9xT:Gw2K7mx…
 honk send "备份完成" --title 备份 --level passive
 make 2>&1 | tail -5 | honk send --title "构建日志"          # 管道输入时，标准输入就是正文
 honk send "api v1.8.2 已上线" --html @card.html --data @data.json --id deploy-api
@@ -412,7 +413,7 @@ func main() {
 | `alertmanager` | Alertmanager `webhook_configs`（version 4） | 标题 `[FIRING:n] 名称`；每条告警一行；`groupKey` 作消息 `id`，所以「恢复」原地替换「触发」；critical 为 `timeSensitive`，恢复为 `passive`；附带状态卡片 |
 | `grafana` | Grafana webhook 联系点 | 版式相同；只有一条告警时用它的 `fingerprint` 作 `id`，否则用 `groupKey` |
 | `github` | 仓库 webhook（JSON 格式），事件名取自 `X-GitHub-Event` | `workflow_run`（每个 workflow 和分支一条：排队、运行、结束互相替换，失败为 `timeSensitive`）、`release`、`issues`、`pull_request`、`push`；其他事件给一行摘要 |
-| `bark` | Bark 客户端发出的请求 | 把 Bark 服务器设成 `https://honk.example.com/bot<token>/hook/bark`；支持 `/<key>/<body>`、`/<key>/<title>/<body>`、`/<key>/<title>/<subtitle>/<body>`（key 被忽略）和 `POST /push`（JSON 或表单：`title`、`subtitle`、`body`、`level`、`group`、`url`、`copy`、`icon`、`id`）；声音、角标之类忽略 |
+| `bark` | Bark 客户端发出的请求 | 把 Bark 服务器设成 `https://honk.evumi.dev/bot<token>/hook/bark`；支持 `/<key>/<body>`、`/<key>/<title>/<body>`、`/<key>/<title>/<subtitle>/<body>`（key 被忽略）和 `POST /push`（JSON 或表单：`title`、`subtitle`、`body`、`level`、`group`、`url`、`copy`、`icon`、`id`）；声音、角标之类忽略 |
 | `json` | 任意 JSON | 用查询串指定字段取值路径：`?title=$.alert.name&body=$.message&group=ci`。路径写法 `$.a.b`、`$.items[0].name` 或 `$.items.0.name`；不以 `$` 开头的值按字面使用；没有 `body` 时把整段 JSON 当正文 |
 
 GitHub 适配不校验 `X-Hub-Signature-256`：URL 里的 token 就是密钥，别让它出现在公开日志里。在 GitHub Actions 里请直接用本仓库的 action：

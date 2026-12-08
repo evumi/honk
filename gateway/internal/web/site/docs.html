@@ -102,7 +102,7 @@
       <span class="eyebrow"><i>api 2</i><span class="zh">Honk 网关参考</span><span class="en">Honk gateway reference</span></span>
       <h1><span class="zh">API 文档</span><span class="en">API docs</span></h1>
       <p><span class="zh">发送方用 Bot API（<code>/bot&lt;token&gt;/&lt;method&gt;</code>），沿用 Telegram 的命名和响应信封；手机 App 用 App API（<code>/v1</code>）。下面的示例都已填好这个网关的地址。</span><span class="en">Senders use the Bot API (<code>/bot&lt;token&gt;/&lt;method&gt;</code>), with Telegram's naming and response envelope; the phone apps use the App API (<code>/v1</code>). Every example below already has this gateway's address in it.</span></p>
-      <div class="base-url"><span><span class="zh">网关地址</span><span class="en">Gateway</span></span><code class="origin">https://honk.example.com</code></div>
+      <div class="base-url"><span><span class="zh">网关地址</span><span class="en">Gateway</span></span><code class="origin">https://honk.evumi.dev</code></div>
     </header>
 
     <!-- ============ Getting started ============ -->
@@ -121,7 +121,7 @@
     <section class="doc-sec" id="quickstart">
       <h2><span class="zh">快速上手</span><span class="en">Quick start</span></h2>
       <ol>
-        <li><span class="zh">安装 Honk App（<a href="https://apps.apple.com/app/id6835855786" rel="noopener">App Store</a>；Google Play 即将上线），在 设置 → 网关 里填入</span><span class="en">Install the Honk app (<a href="https://apps.apple.com/app/id6835855786" rel="noopener">App Store</a>; Google Play coming soon) and set Settings → Gateway to</span> <code class="origin">https://honk.example.com</code><span class="zh">。</span><span class="en">.</span></li>
+        <li><span class="zh">安装 Honk App（<a href="https://apps.apple.com/app/id6835855786" rel="noopener">App Store</a>；Google Play 即将上线），在 设置 → 网关 里填入</span><span class="en">Install the Honk app (<a href="https://apps.apple.com/app/id6835855786" rel="noopener">App Store</a>; Google Play coming soon) and set Settings → Gateway to</span> <code class="origin">https://honk.evumi.dev</code><span class="zh">。</span><span class="en">.</span></li>
         <li><span class="zh">新建一个机器人，复制它的令牌。</span><span class="en">Create a bot and copy its token.</span></li>
         <li><span class="zh">发一条消息：</span><span class="en">Send a message:</span></li>
       </ol>
@@ -137,22 +137,22 @@
         </div>
 <pre id="qs-curl" role="tabpanel"><span class="k">export</span> HONK_TOKEN=aZ3kQ9xT:Gw2K7mx…
 
-<span class="k">curl</span> <span class="origin">https://honk.example.com</span>/bot$HONK_TOKEN/sendMessage \
+<span class="k">curl</span> <span class="origin">https://honk.evumi.dev</span>/bot$HONK_TOKEN/sendMessage \
   -d title=Hello -d body=<span class="s">"first push from the gateway"</span></pre>
 <pre id="qs-cli" role="tabpanel" hidden><span class="c"># install the command line (macOS, Linux); Windows and more: see Command line</span>
-<span class="k">curl</span> -fsSL <span class="origin">https://honk.example.com</span>/install.sh | <span class="k">sh</span>
+<span class="k">curl</span> -fsSL <span class="origin">https://honk.evumi.dev</span>/install.sh | <span class="k">sh</span>
 
-<span class="k">export</span> HONK_URL=<span class="origin">https://honk.example.com</span>
+<span class="k">export</span> HONK_URL=<span class="origin">https://honk.evumi.dev</span>
 <span class="k">export</span> HONK_TOKEN=aZ3kQ9xT:Gw2K7mx…
 
 <span class="k">honk</span> send <span class="s">"first push from the gateway"</span> --title Hello</pre>
 <pre id="qs-py" role="tabpanel" hidden><span class="k">import</span> os, json, urllib.request
 
-url, token = <span class="s">"<span class="origin">https://honk.example.com</span>"</span>, os.environ[<span class="s">"HONK_TOKEN"</span>]
+url, token = <span class="s">"<span class="origin">https://honk.evumi.dev</span>"</span>, os.environ[<span class="s">"HONK_TOKEN"</span>]
 body = json.dumps({<span class="s">"title"</span>: <span class="s">"Hello"</span>, <span class="s">"body"</span>: <span class="s">"first push from the gateway"</span>}).encode()
 req = urllib.request.Request(f<span class="s">"{url}/bot{token}/sendMessage"</span>, body, {<span class="s">"Content-Type"</span>: <span class="s">"application/json"</span>})
 print(urllib.request.urlopen(req).read().decode())</pre>
-<pre id="qs-js" role="tabpanel" hidden><span class="k">const</span> res = <span class="k">await</span> fetch(`<span class="origin">https://honk.example.com</span>/bot${process.env.HONK_TOKEN}/sendMessage`, {
+<pre id="qs-js" role="tabpanel" hidden><span class="k">const</span> res = <span class="k">await</span> fetch(`<span class="origin">https://honk.evumi.dev</span>/bot${process.env.HONK_TOKEN}/sendMessage`, {
   method: <span class="s">"POST"</span>,
   headers: { <span class="s">"Content-Type"</span>: <span class="s">"application/json"</span> },
   body: JSON.stringify({ title: <span class="s">"Hello"</span>, body: <span class="s">"first push from the gateway"</span> }),
@@ -239,7 +239,7 @@ console.log(<span class="k">await</span> res.json());</pre>
           </div>
           <button type="button" class="copy"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="zh">复制</span><span class="en">Copy</span></button>
         </div>
-<pre id="sm-req" role="tabpanel"><span class="k">curl</span> <span class="origin">https://honk.example.com</span>/bot$HONK_TOKEN/sendMessage \
+<pre id="sm-req" role="tabpanel"><span class="k">curl</span> <span class="origin">https://honk.evumi.dev</span>/bot$HONK_TOKEN/sendMessage \
   -H <span class="s">"Content-Type: application/json"</span> \
   -d <span class="s">'{
     "title": "Deploy",
@@ -299,7 +299,7 @@ console.log(<span class="k">await</span> res.json());</pre>
         </tbody>
       </table></div>
       <div class="code"><div class="code-bar"><span class="label">curl</span><button type="button" class="copy"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="zh">复制</span><span class="en">Copy</span></button></div>
-<pre><span class="k">curl</span> <span class="origin">https://honk.example.com</span>/bot$HONK_TOKEN/editMessageData \
+<pre><span class="k">curl</span> <span class="origin">https://honk.evumi.dev</span>/bot$HONK_TOKEN/editMessageData \
   -d id=deploy-api --data-urlencode <span class="s">'data={"service":"api","status":"rolled back"}'</span></pre></div>
     </section>
 
@@ -308,7 +308,7 @@ console.log(<span class="k">await</span> res.json());</pre>
       <div class="op-line"><span class="verb any">GET · POST</span><code>/bot&lt;token&gt;/deleteMessage</code></div>
       <p><span class="zh">删除消息和它的通知。参数 <code>message_id</code> 或 <code>id</code>。返回 <code>true</code>。消息可能已经不在队列里了，手机会对本地副本执行删除。</span><span class="en">Removes the message and its notification. Takes <code>message_id</code> or <code>id</code>; returns <code>true</code>. The message may already have left the queue: the phone applies the delete to its local copy.</span></p>
       <div class="code"><div class="code-bar"><span class="label">curl</span><button type="button" class="copy"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="zh">复制</span><span class="en">Copy</span></button></div>
-<pre><span class="k">curl</span> <span class="origin">https://honk.example.com</span>/bot$HONK_TOKEN/deleteMessage -d message_id=1042</pre></div>
+<pre><span class="k">curl</span> <span class="origin">https://honk.evumi.dev</span>/bot$HONK_TOKEN/deleteMessage -d message_id=1042</pre></div>
     </section>
 
     <section class="doc-sec" id="getMe">
@@ -375,7 +375,7 @@ console.log(<span class="k">await</span> res.json());</pre>
       <div class="code"><div class="code-bar"><span class="label"><span class="zh">一个最小的机器人（Python）</span><span class="en">A minimal bot (Python)</span></span><button type="button" class="copy"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="zh">复制</span><span class="en">Copy</span></button></div>
 <pre><span class="k">import</span> json, os, urllib.parse, urllib.request
 
-api = <span class="s">"<span class="origin">https://honk.example.com</span>/bot"</span> + os.environ[<span class="s">"HONK_TOKEN"</span>]
+api = <span class="s">"<span class="origin">https://honk.evumi.dev</span>/bot"</span> + os.environ[<span class="s">"HONK_TOKEN"</span>]
 call = <span class="k">lambda</span> m, **p: json.load(urllib.request.urlopen(f<span class="s">"{api}/{m}?"</span> + urllib.parse.urlencode(p)))[<span class="s">"result"</span>]
 
 offset = <span class="n">0</span>
@@ -503,7 +503,7 @@ offset = <span class="n">0</span>
 <span class="k">import</span> base64, json, os, urllib.request
 <span class="k">from</span> cryptography.hazmat.primitives.ciphers.aead <span class="k">import</span> AESGCM
 
-url, token, key = <span class="s">"<span class="origin">https://honk.example.com</span>"</span>, os.environ[<span class="s">"HONK_TOKEN"</span>], os.environ[<span class="s">"HONK_KEY"</span>]
+url, token, key = <span class="s">"<span class="origin">https://honk.evumi.dev</span>"</span>, os.environ[<span class="s">"HONK_TOKEN"</span>], os.environ[<span class="s">"HONK_KEY"</span>]
 b64d = <span class="k">lambda</span> s: base64.urlsafe_b64decode(s + <span class="s">"="</span> * (-len(s) % <span class="n">4</span>))
 b64e = <span class="k">lambda</span> b: base64.urlsafe_b64encode(b).rstrip(<span class="s">b"="</span>).decode()
 
@@ -524,7 +524,7 @@ print(urllib.request.urlopen(req).read().decode())</pre>
 cipher.setAAD(Buffer.from(token.split(<span class="s">":"</span>)[<span class="n">0</span>])); <span class="c">// the bot id</span>
 <span class="k">const</span> sealed = Buffer.concat([nonce, cipher.update(JSON.stringify(content)), cipher.final(), cipher.getAuthTag()]);
 
-<span class="k">const</span> res = <span class="k">await</span> fetch(`<span class="origin">https://honk.example.com</span>/bot${token}/sendMessage`, {
+<span class="k">const</span> res = <span class="k">await</span> fetch(`<span class="origin">https://honk.evumi.dev</span>/bot${token}/sendMessage`, {
   method: <span class="s">"POST"</span>,
   headers: { <span class="s">"Content-Type"</span>: <span class="s">"application/json"</span> },
   body: JSON.stringify({ ciphertext: sealed.toString(<span class="s">"base64url"</span>), level: <span class="s">"active"</span> }),
@@ -555,7 +555,7 @@ console.log(<span class="k">await</span> res.text());</pre>
           <tr><td>sentry</td><td><span class="zh">Sentry Issue 与指标告警 webhook：按 issue 原地更新，fatal / error 为 <code>timeSensitive</code>，resolved 为 <code>passive</code>；附带异常卡片</span><span class="en">Sentry issue and metric alert webhooks: replaces per issue, fatal/error is <code>timeSensitive</code>, resolved <code>passive</code>; with an error card</span></td></tr>
           <tr><td>uptimekuma</td><td><span class="zh">Uptime Kuma 监控 webhook：按监控项 id 原地更新，故障为 <code>timeSensitive</code>，恢复为 <code>passive</code>；卡片显示延迟与目标地址</span><span class="en">Uptime Kuma monitor webhooks: replaces per monitor id, down is <code>timeSensitive</code>, up <code>passive</code>; card shows latency and target</span></td></tr>
           <tr><td>stripe</td><td><span class="zh">Stripe 事件 webhook：自动格式化金额与币种（含零小数币种），扣款失败/争议为 <code>timeSensitive</code>；附带支付卡片</span><span class="en">Stripe event webhooks: formats amounts and currencies (including zero-decimal ones), failures/disputes are <code>timeSensitive</code>; with a receipt card</span></td></tr>
-          <tr><td>bark</td><td><span class="zh">把 Bark 服务器设为 <code><span class="origin">https://honk.example.com</span>/bot&lt;token&gt;/hook/bark</code>，兼容 <code>/&lt;key&gt;/&lt;body&gt;</code> 等路径和 <code>POST /push</code></span><span class="en">set the Bark server to <code><span class="origin">https://honk.example.com</span>/bot&lt;token&gt;/hook/bark</code>; <code>/&lt;key&gt;/&lt;body&gt;</code> and friends and <code>POST /push</code> work</span></td></tr>
+          <tr><td>bark</td><td><span class="zh">把 Bark 服务器设为 <code><span class="origin">https://honk.evumi.dev</span>/bot&lt;token&gt;/hook/bark</code>，兼容 <code>/&lt;key&gt;/&lt;body&gt;</code> 等路径和 <code>POST /push</code></span><span class="en">set the Bark server to <code><span class="origin">https://honk.evumi.dev</span>/bot&lt;token&gt;/hook/bark</code>; <code>/&lt;key&gt;/&lt;body&gt;</code> and friends and <code>POST /push</code> work</span></td></tr>
           <tr><td>json</td><td><span class="zh">任意 JSON，用查询串把字段映射过去：<code>?title=$.alert.name&amp;body=$.message&amp;group=ci</code></span><span class="en">any JSON; the query maps fields to paths: <code>?title=$.alert.name&amp;body=$.message&amp;group=ci</code></span></td></tr>
         </tbody>
       </table></div>
@@ -588,20 +588,20 @@ console.log(<span class="k">await</span> res.text());</pre>
           </div>
           <button type="button" class="copy"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="zh">复制</span><span class="en">Copy</span></button>
         </div>
-<pre id="cli-sh" role="tabpanel"><span class="k">curl</span> -fsSL <span class="origin">https://honk.example.com</span>/install.sh | <span class="k">sh</span>
+<pre id="cli-sh" role="tabpanel"><span class="k">curl</span> -fsSL <span class="origin">https://honk.evumi.dev</span>/install.sh | <span class="k">sh</span>
 <span class="k">honk</span> version
 
 <span class="c"># a given release, or somewhere else:</span>
-<span class="k">curl</span> -fsSL <span class="origin">https://honk.example.com</span>/install.sh | HONK_VERSION=v1.2.3 HONK_INSTALL_DIR=~/bin <span class="k">sh</span></pre>
+<span class="k">curl</span> -fsSL <span class="origin">https://honk.evumi.dev</span>/install.sh | HONK_VERSION=v1.2.3 HONK_INSTALL_DIR=~/bin <span class="k">sh</span></pre>
 <pre id="cli-win" role="tabpanel" hidden><span class="c"># download honk_windows_amd64.zip (or _arm64) from the releases page,</span>
 <span class="c"># unzip honk.exe somewhere on PATH, then in PowerShell:</span>
-$env:HONK_URL = <span class="s">"<span class="origin">https://honk.example.com</span>"</span>
+$env:HONK_URL = <span class="s">"<span class="origin">https://honk.evumi.dev</span>"</span>
 $env:HONK_TOKEN = <span class="s">"aZ3kQ9xT:Gw2K7mx…"</span>
 <span class="k">honk</span> send <span class="s">"hello"</span> --title Test
 
 <span class="c"># https://github.com/evumi/honk/releases/latest</span></pre>
 <pre id="cli-docker" role="tabpanel" hidden><span class="c"># the image's entrypoint is honk: pass the subcommand and the environment</span>
-<span class="k">docker</span> run --rm -e HONK_URL=<span class="origin">https://honk.example.com</span> -e HONK_TOKEN \
+<span class="k">docker</span> run --rm -e HONK_URL=<span class="origin">https://honk.evumi.dev</span> -e HONK_TOKEN \
   ghcr.io/evumi/honk-gateway send <span class="s">"hello"</span> --title Test</pre>
 <pre id="cli-go" role="tabpanel" hidden><span class="c"># Go 1.26 or later; installs to $(go env GOPATH)/bin</span>
 <span class="k">go</span> install github.com/evumi/honk/gateway/cmd/honk@latest</pre>
@@ -611,7 +611,7 @@ $env:HONK_TOKEN = <span class="s">"aZ3kQ9xT:Gw2K7mx…"</span>
       <p><span class="zh">地址和令牌（以及加密机器人的 <code>key</code>）可以写进 <code>~/.config/honk/config.json</code>：<code>{"url": "…", "token": "…", "key": "…"}</code>，命令行参数优先于环境变量，环境变量优先于这个文件。</span><span class="en">The address and token (and an encrypted bot's <code>key</code>) can live in <code>~/.config/honk/config.json</code>: <code>{"url": "…", "token": "…", "key": "…"}</code>. Flags beat the environment, which beats the file.</span></p>
       <h3><span class="zh">用法</span><span class="en">Usage</span></h3>
       <div class="code"><div class="code-bar"><span class="label">shell</span><button type="button" class="copy"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="zh">复制</span><span class="en">Copy</span></button></div>
-<pre><span class="k">export</span> HONK_URL=<span class="origin">https://honk.example.com</span> HONK_TOKEN=aZ3kQ9xT:Gw2K7mx…
+<pre><span class="k">export</span> HONK_URL=<span class="origin">https://honk.evumi.dev</span> HONK_TOKEN=aZ3kQ9xT:Gw2K7mx…
 <span class="k">honk</span> send <span class="s">"backup finished"</span> --title Backup --level passive
 make 2&gt;&amp;1 | tail -5 | <span class="k">honk</span> send --title <span class="s">"Build log"</span>      <span class="c"># stdin is the body when piped</span>
 <span class="k">honk</span> send <span class="s">"api v1.8.2 is live"</span> --html @card.html --data @data.json --id deploy-api
@@ -630,7 +630,7 @@ make 2&gt;&amp;1 | tail -5 | <span class="k">honk</span> send --title <span clas
       <span class="s">"command"</span>: <span class="s">"honk"</span>,
       <span class="s">"args"</span>: [<span class="s">"mcp"</span>],
       <span class="s">"env"</span>: {
-        <span class="s">"HONK_URL"</span>: <span class="s">"<span class="origin">https://honk.example.com</span>"</span>,
+        <span class="s">"HONK_URL"</span>: <span class="s">"<span class="origin">https://honk.evumi.dev</span>"</span>,
         <span class="s">"HONK_TOKEN"</span>: <span class="s">"aZ3kQ9xT:Gw2K7mx…"</span>
       }
     }
@@ -652,13 +652,13 @@ make 2&gt;&amp;1 | tail -5 | <span class="k">honk</span> send --title <span clas
 <pre id="sdk-ts" role="tabpanel"><span class="c">// npm install @evumi/honk   (Node 20+, Bun, Deno, Workers)</span>
 <span class="k">import</span> { Honk } <span class="k">from</span> <span class="s">"@evumi/honk"</span>;
 
-<span class="k">const</span> honk = <span class="k">new</span> Honk({ url: <span class="s">"<span class="origin">https://honk.example.com</span>"</span>, token: process.env.HONK_TOKEN, key: process.env.HONK_KEY });
+<span class="k">const</span> honk = <span class="k">new</span> Honk({ url: <span class="s">"<span class="origin">https://honk.evumi.dev</span>"</span>, token: process.env.HONK_TOKEN, key: process.env.HONK_KEY });
 <span class="k">await</span> honk.send({ title: <span class="s">"Deploy"</span>, body: <span class="s">"api v1.8.2 is live"</span>, html: <span class="s">"&lt;button&gt;Roll back&lt;/button&gt;"</span>, allowQueries: <span class="k">true</span> });
 <span class="k">await</span> honk.poll(<span class="k">async</span> (q) =&gt; (q.data === <span class="s">"rollback"</span> ? <span class="k">await</span> rollback() : <span class="s">"unknown"</span>));
 
 <span class="c">// or a webhook: export const POST = honk.webhookHandler(answer, { secretToken })</span></pre>
 <pre id="sdk-go" role="tabpanel" hidden><span class="c">// go get github.com/evumi/honk/sdk/go</span>
-c := &amp;honk.Client{URL: <span class="s">"<span class="origin">https://honk.example.com</span>"</span>, Token: os.Getenv(<span class="s">"HONK_TOKEN"</span>)}
+c := &amp;honk.Client{URL: <span class="s">"<span class="origin">https://honk.evumi.dev</span>"</span>, Token: os.Getenv(<span class="s">"HONK_TOKEN"</span>)}
 _, err := c.Send(ctx, honk.Message{Title: <span class="s">"Deploy"</span>, Body: <span class="s">"api v1.8.2 is live"</span>, AllowQueries: <span class="k">true</span>})
 err = c.Poll(ctx, <span class="k">func</span>(ctx context.Context, q honk.WidgetQuery) (<span class="k">string</span>, <span class="k">error</span>) {
 	<span class="k">return</span> <span class="s">"pong"</span>, <span class="k">nil</span>

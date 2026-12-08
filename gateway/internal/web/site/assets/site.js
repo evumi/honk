@@ -70,11 +70,11 @@
     });
 
     // Snippets show this gateway's own address.
-    var origin = location.protocol === 'http:' || location.protocol === 'https:' ? location.origin : 'https://honk.example.com';
+    var origin = location.protocol === 'http:' || location.protocol === 'https:' ? location.origin : 'https://honk.evumi.dev';
     var spots = document.querySelectorAll('.origin');
     for (var i = 0; i < spots.length; i++) spots[i].textContent = origin;
     var hosts = document.querySelectorAll('.host');
-    for (var j = 0; j < hosts.length; j++) hosts[j].textContent = location.host || 'honk.example.com';
+    for (var j = 0; j < hosts.length; j++) hosts[j].textContent = location.host || 'honk.evumi.dev';
 
     initTabs();
     initNav();

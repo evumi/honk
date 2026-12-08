@@ -185,7 +185,7 @@
               <button type="button" class="tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="ex-am">Alertmanager</button>
             </div>
           </div>
-<pre class="term-body" id="ex-curl" role="tabpanel"><span class="k">curl</span> <span class="origin">https://honk.example.com</span>/bot$HONK_TOKEN/sendMessage \
+<pre class="term-body" id="ex-curl" role="tabpanel"><span class="k">curl</span> <span class="origin">https://honk.evumi.dev</span>/bot$HONK_TOKEN/sendMessage \
   -H <span class="s">"Content-Type: application/json"</span> \
   -d <span class="s">'{
     "title": "Backup",
@@ -195,8 +195,8 @@
   }'</span>
 
 <span class="c"># {"ok":true,"result":{"message_id":1042,…}}</span></pre>
-<pre class="term-body" id="ex-cli" role="tabpanel" hidden><span class="k">curl</span> -fsSL <span class="origin">https://honk.example.com</span>/install.sh | <span class="k">sh</span>
-<span class="k">export</span> HONK_URL=<span class="s"><span class="origin">https://honk.example.com</span></span>
+<pre class="term-body" id="ex-cli" role="tabpanel" hidden><span class="k">curl</span> -fsSL <span class="origin">https://honk.evumi.dev</span>/install.sh | <span class="k">sh</span>
+<span class="k">export</span> HONK_URL=<span class="s"><span class="origin">https://honk.evumi.dev</span></span>
 <span class="k">export</span> HONK_TOKEN=<span class="s">aZ3kQ9xT:Gw2K7mx…</span>
 
 <span class="k">honk</span> send <span class="s">"backup finished"</span> --title Backup --level passive
@@ -217,7 +217,7 @@ make 2>&amp;1 | tail -5 | <span class="k">honk</span> send --title <span class="
 <span class="k">receivers</span>:
   - name: <span class="s">phone</span>
     <span class="k">webhook_configs</span>:
-      - url: <span class="s"><span class="origin">https://honk.example.com</span>/bot&lt;token&gt;/hook/alertmanager</span>
+      - url: <span class="s"><span class="origin">https://honk.evumi.dev</span>/bot&lt;token&gt;/hook/alertmanager</span>
         send_resolved: <span class="s">true</span>
 
 <span class="c"># firing → timeSensitive; resolved replaces it in place</span></pre>
@@ -355,7 +355,7 @@ make 2>&amp;1 | tail -5 | <span class="k">honk</span> send --title <span class="
       </div>
       <div class="pcard status reveal" id="status">
         <div class="card">
-          <div class="status-head"><span class="dot" aria-hidden="true"></span><div><b><span class="zh">这个网关</span><span class="en">This gateway</span></b><small class="host">honk.example.com</small></div></div>
+          <div class="status-head"><span class="dot" aria-hidden="true"></span><div><b><span class="zh">这个网关</span><span class="en">This gateway</span></b><small class="host">honk.evumi.dev</small></div></div>
           <dl class="kv">
             <div><dt><span class="zh">版本</span><span class="en">Version</span></dt><dd data-info="version">—</dd></div>
             <div><dt>API</dt><dd data-info="api">—</dd></div>

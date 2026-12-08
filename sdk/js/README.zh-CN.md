@@ -11,7 +11,7 @@ npm install @evumi/honk
 ```ts
 import { Honk } from "@evumi/honk";
 
-const honk = new Honk({ url: "https://honk.example.com", token: "aZ3kQ9xT:Gw2K7mx…" });
+const honk = new Honk({ url: "https://honk.evumi.dev", token: "aZ3kQ9xT:Gw2K7mx…" });
 // 或者：Honk.fromEnv()   // HONK_URL、HONK_TOKEN、HONK_KEY
 
 await honk.send("备份完成");

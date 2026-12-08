@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -88,6 +89,11 @@ type Options struct {
 	// Site serves the landing page and the API docs (internal/web) at the
 	// paths it names. nil (HONK_SITE=false): those paths are 404.
 	Site Site
+	// CanonicalURL and RedirectHosts redirect GET/HEAD visits to / and /docs
+	// on legacy hosts (308 Permanent Redirect) to CanonicalURL, while API,
+	// bot, webhook, relay and /healthz routes continue to be served directly.
+	CanonicalURL  string
+	RedirectHosts []string
 }
 
 // Site is a handler for the gateway's own pages and the route patterns it
@@ -111,6 +117,8 @@ type Server struct {
 	opts   Options
 
 	trustedProxies []netip.Prefix
+	canonicalURL   string
+	redirectHosts  map[string]struct{}
 
 	mu         sync.Mutex
 	limiters   map[string]*limiter // per bot: sends
@@ -172,8 +180,18 @@ func New(st *store.Store, p push.Pusher, log *slog.Logger, opts Options) *Server
 		opts.RelayGoneLimit = 100
 	}
 	s := &Server{store: st, pusher: p, log: log, opts: opts, trustedProxies: opts.TrustedProxies,
-		limiters: map[string]*limiter{}, registrars: map[string]*limiter{}, claimers: map[string]*limiter{}, inspectors: map[string]*limiter{},
+		canonicalURL: strings.TrimRight(opts.CanonicalURL, "/"),
+		limiters:     map[string]*limiter{}, registrars: map[string]*limiter{}, claimers: map[string]*limiter{}, inspectors: map[string]*limiter{},
 		hub: newQueryHub(), whClient: newWebhookClient(opts.WebhookAllowPrivate, nil)}
+	if s.canonicalURL != "" && len(opts.RedirectHosts) > 0 {
+		s.redirectHosts = make(map[string]struct{}, len(opts.RedirectHosts))
+		for _, h := range opts.RedirectHosts {
+			h = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(h), "."))
+			if h != "" {
+				s.redirectHosts[h] = struct{}{}
+			}
+		}
+	}
 	s.rs = relayState{relays: map[string]*relayEntry{}, tokens: map[string]*limiter{}, byIP: map[string]*limiter{}}
 	s.initMetrics()
 	s.startPushQueue()
@@ -196,8 +214,12 @@ func (s *Server) Handler() http.Handler {
 	// The landing page and the docs. Static routes win over /{bot}/{method}.
 	if s.opts.Site != nil {
 		for _, p := range s.opts.Site.Routes() {
-			r.Get(p, s.opts.Site.ServeHTTP)
-			r.Head(p, s.opts.Site.ServeHTTP)
+			h := s.opts.Site.ServeHTTP
+			if p == "/" || p == "/docs" {
+				h = s.serveSitePage
+			}
+			r.Get(p, h)
+			r.Head(p, h)
 		}
 	}
 
@@ -421,6 +443,33 @@ func (s *Server) PruneLimiters(idle time.Duration) int {
 	}
 	s.inspectMu.Unlock()
 	return n + s.pruneRelay(cutoff) + s.hub.prune(cutoff)
+}
+
+func (s *Server) shouldRedirectHost(r *http.Request) bool {
+	if s.canonicalURL == "" || len(s.redirectHosts) == 0 {
+		return false
+	}
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	_, ok := s.redirectHosts[host]
+	return ok
+}
+
+func (s *Server) serveSitePage(w http.ResponseWriter, r *http.Request) {
+	if s.shouldRedirectHost(r) {
+		target := s.canonicalURL + r.URL.Path
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		w.Header().Set("Vary", "Host")
+		w.Header().Set("Cache-Control", "no-cache")
+		http.Redirect(w, r, target, http.StatusPermanentRedirect)
+		return
+	}
+	s.opts.Site.ServeHTTP(w, r)
 }
 
 func bearer(r *http.Request) string {

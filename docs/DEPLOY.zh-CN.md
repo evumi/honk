@@ -44,7 +44,7 @@ iOS 和 Android 流水线第一步会检查 secrets，缺了就直接失败，�
 | `IOS_TEAM_ID` | Secret | 是 | 开发者团队 ID（10 位） |
 | `IOS_DIST_P12_B64` | Secret | 是 | Apple Distribution 证书（带私钥）导出的 `.p12` 的 base64 |
 | `IOS_DIST_P12_PASSWORD` | Secret | 是 | 导出 `.p12` 时设的密码 |
-| `HONK_GATEWAY_URL` | Variable | 是 | App 连接的网关地址，例如 `https://honk.example.com/` |
+| `HONK_GATEWAY_URL` | Variable | 是 | App 连接的网关地址，例如 `https://honk.evumi.dev/` |
 | `TESTFLIGHT_GROUP` | Variable | 否 | 要分发的 TestFlight 组名或 ID；不填就只上传 |
 | `IOS_BUNDLE_ID` | Variable | 否 | 默认 `dev.evumi.honk` |
 | `IOS_APP_GROUP` | Variable | 否 | 默认 `group.dev.evumi.honk` |
@@ -126,6 +126,8 @@ Go 不需要 secret：job 用 `GITHUB_TOKEN` 推 `sdk/go/v*` tag。Go 从 v2 起
        reverse_proxy 127.0.0.1:8080
    }
    ```
+
+   如需迁移域名并保持平滑兼容，可在反向代理把新旧两个域名同时指向同一个网关实例，并在 `.env` 中设置 `HONK_CANONICAL_URL=https://honk.evumi.dev` 和 `HONK_REDIRECT_HOSTS=旧域名`：浏览器访问旧域名的 `/` 和 `/docs` 会自动 `308` 跳转到新域名，而 `/v1/*` 和 `/bot*` 仍由网关直接响应，避免老客户端与 webhook 中断。
 
 数据在 Docker volume `honk-data`（SQLite）里，备份这个 volume 即可。消息只是短期队列，丢了影响不大；设备和 bot 的记录丢了，用户需要在 App 里重新创建 bot。
 

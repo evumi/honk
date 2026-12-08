@@ -2,7 +2,7 @@
 // push messages through a Honk gateway, seal them end to end when the bot is
 // encrypted, and answer the widget queries that cards send with request().
 //
-//	c := &honk.Client{URL: "https://honk.example.com", Token: "aZ3kQ9xT:Gw2K7mx…"}
+//	c := &honk.Client{URL: "https://honk.evumi.dev", Token: "aZ3kQ9xT:Gw2K7mx…"}
 //	_, err := c.Send(ctx, honk.Message{Title: "Deploy", Body: "api v1.8.2 is live"})
 //
 // With Client.Key set, the content of every message is encrypted on this side
@@ -58,7 +58,7 @@ func moduleVersion() string {
 // Client calls one bot's API. The zero value is not usable: set URL and
 // Token. A Client is safe for concurrent use once it is set up.
 type Client struct {
-	// URL is the gateway's base URL, e.g. https://honk.example.com.
+	// URL is the gateway's base URL, e.g. https://honk.evumi.dev.
 	URL string
 	// Token is the bot token, <bot id>:<secret>.
 	Token string

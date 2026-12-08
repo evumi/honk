@@ -13,7 +13,7 @@ go get github.com/evumi/honk/sdk/go
 ```go
 import honk "github.com/evumi/honk/sdk/go"
 
-c := &honk.Client{URL: "https://honk.example.com", Token: "aZ3kQ9xT:Gw2K7mx…"}
+c := &honk.Client{URL: "https://honk.evumi.dev", Token: "aZ3kQ9xT:Gw2K7mx…"}
 // 或者：c, err := honk.FromEnv()   // HONK_URL、HONK_TOKEN、HONK_KEY
 
 sent, err := c.Send(ctx, honk.Message{

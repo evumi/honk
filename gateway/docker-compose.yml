@@ -29,6 +29,8 @@ services:
       HONK_RELAY_TOKEN_PER_MINUTE: ${HONK_RELAY_TOKEN_PER_MINUTE:-}
       # Optional; empty means off or the default.
       HONK_REGISTER_KEY: ${HONK_REGISTER_KEY:-}
+      HONK_CANONICAL_URL: ${HONK_CANONICAL_URL:-}
+      HONK_REDIRECT_HOSTS: ${HONK_REDIRECT_HOSTS:-}
       HONK_LOG_FORMAT: ${HONK_LOG_FORMAT:-text}
       HONK_LOG_LEVEL: ${HONK_LOG_LEVEL:-info}
 

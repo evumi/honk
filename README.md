@@ -1,6 +1,6 @@
 # Honk
 
-[中文](README.zh-CN.md)
+[中文](README.zh-CN.md) · [Website & Docs](https://honk.evumi.dev)
 
 ![Honk: chat list, a chat with cards, new bot, bot settings](docs/screenshots/en.png)
 
@@ -79,7 +79,7 @@ See `gateway/Dockerfile` for the container. Settings:
 | `HONK_APNS_SANDBOX` | `false` | use the APNs development gateway (debug builds) |
 | `HONK_FCM_CREDENTIALS_FILE` | | Firebase service account JSON; Android push is off without it |
 | `HONK_PUSH_QUEUE` / `HONK_PUSH_WORKERS` | `1024` / `16` | pushes that may wait in the queue (a full queue drops and counts) / pushes in flight at once |
-| `HONK_RELAY_URL` | `https://honk.bunship.site/` | the push relay a platform without direct credentials uses; `off` turns it off (that platform then gets no pushes). See [Push relay](#push-relay) |
+| `HONK_RELAY_URL` | `https://honk.evumi.dev/` | the push relay a platform without direct credentials uses; `off` turns it off (that platform then gets no pushes). See [Push relay](#push-relay) |
 | `HONK_RELAY_SERVE` | `false` | serve `/v1/relay/*` for other gateways; refuses to start unless at least one platform has direct credentials |
 | `HONK_PUSH_CONTENT` | `full` direct, `none` through a relay | `full` puts the bot name, title and body in the push, `none` only ids (APNs shows "New notification" until the device fetches the message). Set it to choose for both routes |
 | `HONK_RELAY_RATE` / `HONK_RELAY_BURST` | `10` / `100` | relay side: pushes per second / burst per relayed gateway |
@@ -89,12 +89,13 @@ See `gateway/Dockerfile` for the container. Settings:
 | `HONK_LOG_FORMAT` | `text` | `json` for structured logs |
 | `HONK_LOG_LEVEL` | `info` | `debug` also logs every request (the bot token in the path is hidden) |
 | `HONK_SITE` | `true` | serve the landing page at `/` and the API docs at `/docs` (`false`: both are 404) |
+| `HONK_CANONICAL_URL` / `HONK_REDIRECT_HOSTS` | | optional domain-migration redirect: `GET`/`HEAD` visits to `/` and `/docs` on comma-separated legacy hostnames in `HONK_REDIRECT_HOSTS` answer `308 Permanent Redirect` to `HONK_CANONICAL_URL`, while `/v1/*`, `/bot*` and `/healthz` stay served directly for backward compatibility |
 
 `/metrics` has `honk_messages_total{kind}`, `honk_pushes_total{platform,route,result}` (`route` `direct` or `relay`; `ok`, `retry`, `token_gone`, `failed`), `honk_relay_requests_total{result}` and `honk_relay_pushes_total{platform}` on a relay, `honk_push_retries_total`, `honk_push_dropped_total{reason}`, `honk_http_requests_total{class}`, and the gauges `honk_devices`, `honk_bots` and `honk_push_queue_length`.
 
 ## Push relay
 
-APNs and FCM only accept pushes signed with the credentials of the published app, so a self-hosted gateway has none of its own. Without credentials for a platform, the gateway sends each push as one HTTP request to a relay (by default the official gateway at `https://honk.bunship.site/`), which passes it to APNs or FCM and answers with the result. The app still talks only to your gateway, and registration is unchanged. The start-up log says which route each platform uses.
+APNs and FCM only accept pushes signed with the credentials of the published app, so a self-hosted gateway has none of its own. Without credentials for a platform, the gateway sends each push as one HTTP request to a relay (by default the official gateway at `https://honk.evumi.dev/`), which passes it to APNs or FCM and answers with the result. The app still talks only to your gateway, and registration is unchanged. The start-up log says which route each platform uses.
 
 1. A sender calls `sendMessage` on your gateway, which keeps the queue and the content.
 2. Your gateway sends the push token, `msg_id`, bot id, level and a hashed collapse key to the relay.
@@ -163,14 +164,14 @@ The gateway binary is also a sender tool. `honk` with no arguments (or `honk ser
 Every `v*` release has `honk` prebuilt for Linux, macOS and Windows (amd64 and arm64, `.github/workflows/gateway-release.yml`). On macOS and Linux:
 
 ```bash
-curl -fsSL https://honk.example.com/install.sh | sh
+curl -fsSL https://honk.evumi.dev/install.sh | sh
 ```
 
 Every gateway serves the script at `/install.sh` (it is `gateway/internal/web/site/install.sh`). It downloads `honk_<os>_<arch>.tar.gz` from the latest GitHub Release, checks it against `honk_checksums.txt` and installs to `/usr/local/bin`, or, when that is not writable, to `~/.local/bin` or `~/bin` if one is on `PATH` (otherwise it says which shell file to add it to); run it again to upgrade. By default it takes the newest release that has the command line in it. `HONK_VERSION=v1.2.3` picks a release, `HONK_INSTALL_DIR` the directory, `HONK_DOWNLOAD_URL` a mirror directory holding one release's files (instead of `HONK_VERSION`). On Windows, unzip `honk_windows_amd64.zip` from the releases page. Other ways: `docker run --rm -e HONK_URL -e HONK_TOKEN ghcr.io/evumi/honk-gateway send …` (the image's entrypoint is `honk`), `go install github.com/evumi/honk/gateway/cmd/honk@latest` (Go 1.26), or `make build` in `gateway/` (`bin/honk`). `honk version` prints the version.
 
 
 ```bash
-export HONK_URL=https://honk.example.com HONK_TOKEN=aZ3kQ9xT:Gw2K7mx…
+export HONK_URL=https://honk.evumi.dev HONK_TOKEN=aZ3kQ9xT:Gw2K7mx…
 honk send "backup finished" --title Backup --level passive
 make 2>&1 | tail -5 | honk send --title "Build log"        # stdin is the body when piped
 honk send "api v1.8.2 is live" --html @card.html --data @data.json --id deploy-api
@@ -331,7 +332,7 @@ Run each with `HONK_URL`, `HONK_TOKEN` and `HONK_KEY` set; the key is the one th
 | `alertmanager` | Alertmanager `webhook_configs` (version 4) | title `[FIRING:n] name`; one line per alert; `groupKey` becomes the message `id`, so "resolved" replaces "firing" in place; critical alerts are `timeSensitive`, resolved ones `passive`; a status card is attached |
 | `grafana` | Grafana webhook contact point | the same layout; a single alert's `fingerprint` is the `id`, otherwise the `groupKey` |
 | `github` | repository webhooks (JSON content type), event from `X-GitHub-Event` | `workflow_run` (one message per workflow and branch: queued, running and finished replace each other, failures are `timeSensitive`), `release`, `issues`, `pull_request`, `push`; other events get a one-line summary |
-| `bark` | what a Bark client sends | set the Bark server to `https://honk.example.com/bot<token>/hook/bark`; `/<key>/<body>`, `/<key>/<title>/<body>`, `/<key>/<title>/<subtitle>/<body>` (the key is ignored) and `POST /push` with JSON or form fields `title`, `subtitle`, `body`, `level`, `group`, `url`, `copy`, `icon`, `id`; sound, badge and the like are dropped |
+| `bark` | what a Bark client sends | set the Bark server to `https://honk.evumi.dev/bot<token>/hook/bark`; `/<key>/<body>`, `/<key>/<title>/<body>`, `/<key>/<title>/<subtitle>/<body>` (the key is ignored) and `POST /push` with JSON or form fields `title`, `subtitle`, `body`, `level`, `group`, `url`, `copy`, `icon`, `id`; sound, badge and the like are dropped |
 | `json` | any JSON | the query maps fields to paths: `?title=$.alert.name&body=$.message&group=ci`. Paths are `$.a.b`, `$.items[0].name` or `$.items.0.name`; a value without `$` is used as written; without `body` the JSON itself is the body |
 
 The GitHub adapter does not check `X-Hub-Signature-256`: the token in the URL is the secret, so keep it out of public logs. In a GitHub Actions workflow use the action in this repository instead:
