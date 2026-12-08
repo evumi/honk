@@ -51,9 +51,9 @@ type Config struct {
 	// https://honk.evumi.dev) that RedirectHosts redirect web page visits to.
 	CanonicalURL string
 	// RedirectHosts (HONK_REDIRECT_HOSTS): comma-separated legacy hostnames
-	// (e.g. honk.bunship.site) whose GET/HEAD visits to / and /docs redirect
-	// permanently (308) to CanonicalURL while API/bot routes stay served
-	// directly for backward compatibility.
+	// (e.g. honk.bunship.site) whose GET/HEAD visits to /, /docs and /privacy
+	// redirect permanently (308) to CanonicalURL while API/bot routes stay
+	// served directly for backward compatibility.
 	RedirectHosts []string
 
 	// TrustedProxies (HONK_TRUSTED_PROXIES): comma-separated CIDRs whose

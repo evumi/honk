@@ -563,6 +563,7 @@ section.tight { padding-block: 40px; }
 .verb.any { background: var(--soft); color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 25%, transparent); }
 
 .doc { min-width: 0; max-width: 820px; }
+.doc-single { max-width: 820px; margin: 0 auto; padding: 28px 16px 80px; }
 .doc-hero { padding: 26px 0 30px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
 .doc-hero .eyebrow { margin-bottom: 16px; }
 .doc-hero h1 { font-size: clamp(32px, 4.4vw, 46px); line-height: 1.1; letter-spacing: -0.03em; }

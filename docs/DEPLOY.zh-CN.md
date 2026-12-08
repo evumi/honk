@@ -96,7 +96,7 @@ Go 不需要 secret：job 用 `GITHUB_TOKEN` 推 `sdk/go/v*` tag。Go 从 v2 起
 
 需要一台装了 Docker 的服务器和一个指向它的域名。
 
-1. 仓库是私有的，镜像也是私有的。在服务器上登录 GHCR，用一个只有 `read:packages` 权限的 Personal Access Token：
+1. `ghcr.io/evumi/honk-gateway` 镜像已公开，无需登录即可直接拉取。如自建私有镜像库，可在服务器上登录对应的镜像仓库：
 
    ```bash
    echo "$GHCR_TOKEN" | docker login ghcr.io -u <GitHub 用户名> --password-stdin
@@ -127,7 +127,7 @@ Go 不需要 secret：job 用 `GITHUB_TOKEN` 推 `sdk/go/v*` tag。Go 从 v2 起
    }
    ```
 
-   如需迁移域名并保持平滑兼容，可在反向代理把新旧两个域名同时指向同一个网关实例，并在 `.env` 中设置 `HONK_CANONICAL_URL=https://honk.evumi.dev` 和 `HONK_REDIRECT_HOSTS=旧域名`：浏览器访问旧域名的 `/` 和 `/docs` 会自动 `308` 跳转到新域名，而 `/v1/*` 和 `/bot*` 仍由网关直接响应，避免老客户端与 webhook 中断。
+   如需迁移域名并保持平滑兼容，可在反向代理把新旧两个域名同时指向同一个网关实例，并在 `.env` 中设置 `HONK_CANONICAL_URL=https://honk.evumi.dev` 和 `HONK_REDIRECT_HOSTS=旧域名`：浏览器访问旧域名的 `/`、`/docs` 和 `/privacy` 会自动 `308` 跳转到新域名，而 `/v1/*` 和 `/bot*` 仍由网关直接响应，避免老客户端与 webhook 中断。
 
 数据在 Docker volume `honk-data`（SQLite）里，备份这个 volume 即可。消息只是短期队列，丢了影响不大；设备和 bot 的记录丢了，用户需要在 App 里重新创建 bot。
 
@@ -150,7 +150,7 @@ Go 不需要 secret：job 用 `GITHUB_TOKEN` 推 `sdk/go/v*` tag。Go 从 v2 起
 在仓库的 **Releases** 页面下载 `Honk-<版本>-<构建号>.apk`，旁边有它的 sha256。
 
 - **手动运行**：会生成一个 `android-build-<序号>` 的 pre-release。
-- **私有仓库**：Release 只有有权限的人能下载。要公开分发，可以把仓库设成公开，或者另建一个公开仓库专门放 Release。
+- **公开分发**：仓库与 Release 均已公开，可直接下载。
 
 ## 5. 尚未验证
 

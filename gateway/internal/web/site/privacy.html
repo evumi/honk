@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN" data-lang="zh" data-title-zh="隐私政策 · Honk" data-title-en="Privacy Policy · Honk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>隐私政策 · Honk</title>
+<meta name="description" content="Honk Push privacy policy: what the app and the default gateway at https://honk.evumi.dev handle, retention, end-to-end encryption and deletion.">
+<meta name="theme-color" content="#fbfaf9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1d1d1c" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/site.css">
+<script src="/assets/site.js"></script>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="logo" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="#1c1c1e"/><rect x="27" y="27" width="12" height="48" rx="6" fill="#fff"/><rect x="57" y="27" width="12" height="48" rx="6" fill="#fff"/><rect x="27" y="45" width="42" height="11" rx="5.5" fill="#fff"/><circle cx="74" cy="27" r="11" fill="#ff5a36" stroke="#1c1c1e" stroke-width="4"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-lang" viewBox="0 0 24 24"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></symbol>
+  <symbol id="i-github" viewBox="0 0 24 24"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+</svg>
+<a class="skip" href="#privacy"><span class="zh">跳到正文</span><span class="en">Skip to content</span></a>
+
+<div class="nav-shell">
+  <nav class="nav solid" aria-label="Honk">
+    <a class="brand" href="/"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg>Honk<small><span class="zh">隐私</span><span class="en">Privacy</span></small></a>
+    <div class="nav-links">
+      <a href="/"><span class="zh">首页</span><span class="en">Home</span></a>
+      <a href="/docs"><span class="zh">文档</span><span class="en">Docs</span></a>
+      <a href="/privacy"><span class="zh">隐私政策</span><span class="en">Privacy</span></a>
+    </div>
+    <div class="nav-cta">
+      <button type="button" class="icon-btn lang-btn" aria-label="切换语言 / Switch language"><svg class="i" aria-hidden="true"><use href="#i-lang"/></svg><span class="zh">EN</span><span class="en">中文</span></button>
+      <button type="button" class="icon-btn theme-btn" aria-label="切换主题 / Toggle theme"><svg class="i sun" aria-hidden="true"><use href="#i-sun"/></svg><svg class="i moon" aria-hidden="true"><use href="#i-moon"/></svg></button>
+      <a class="icon-btn nav-gh" href="https://github.com/evumi/honk" rel="noopener" aria-label="GitHub"><svg class="i fill" aria-hidden="true"><use href="#i-github"/></svg></a>
+      <span class="nav-sep" aria-hidden="true"></span>
+      <a class="btn btn-dark" href="https://apps.apple.com/app/id6835855786" rel="noopener"><span class="zh">下载 App</span><span class="en">Get the app</span></a>
+      <button type="button" class="icon-btn nav-menu" aria-label="菜单 / Menu" aria-expanded="false" aria-controls="nav-drawer"><svg class="i i-menu" aria-hidden="true"><use href="#i-menu"/></svg><svg class="i i-close" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+  </nav>
+  <div class="nav-drawer" id="nav-drawer" hidden>
+    <a class="primary" href="/"><span class="zh">首页</span><span class="en">Home</span></a>
+    <a href="/docs"><span class="zh">文档</span><span class="en">Docs</span></a>
+    <a href="/privacy"><span class="zh">隐私政策</span><span class="en">Privacy</span></a>
+    <a href="https://github.com/evumi/honk" rel="noopener">GitHub</a>
+  </div>
+</div>
+
+<div class="doc-single">
+  <main class="doc" id="privacy">
+    <header class="doc-hero">
+      <p class="eyebrow"><span class="zh">最后更新：2026 年 12 月 8 日</span><span class="en">Last updated: December 8, 2026</span></p>
+      <h1><span class="zh">Honk Push 隐私政策</span><span class="en">Honk Push Privacy Policy</span></h1>
+      <p><span class="zh">Honk Push 是由 Le He 发布的通知工具。本政策说明 iOS App 及位于 <code class="origin">https://honk.evumi.dev</code> 的默认 Honk 网关如何处理信息。如果你选择使用他人运营的自托管网关，该运营者控制其收到的数据，请另行查看其隐私说明。</span><span class="en">Honk Push is a notification utility published by Le He. This policy describes the iOS app and the default Honk gateway at <code class="origin">https://honk.evumi.dev</code>. If you select a gateway operated by someone else, that operator controls the data it receives; review its privacy practices separately.</span></p>
+    </header>
+
+    <section class="doc-sec" id="information">
+      <h2><span class="zh">用于投递通知的信息</span><span class="en">Information used to deliver notifications</span></h2>
+      <ul>
+        <li><span class="zh"><strong>设备信息</strong>：网关保存随机生成的设备标识符、平台、Apple（或 Firebase）推送 token、设备认证密钥的哈希值、App 上报的设备名称或型号（如 “iPhone 15”，显示在你的设备列表中），以及设备最近一次请求的时间（每小时最多更新一次），用于将你的 Bot 和待拉取消息关联到你的安装实例。</span><span class="en"><strong>Device information</strong>: the gateway stores a randomly assigned device identifier, platform, Apple (or Firebase) push notification token, a hash of the device authentication secret, the device name or model the app reports (for example "iPhone 15", shown in your device list), and the time of the device's last request (updated at most once an hour). These associate your bots and queued messages with your installation.</span></li>
+        <li><span class="zh"><strong>设备组</strong>：你配对的设备（用于换机或多设备同时接收）属于同一个随机标识的设备组，共享 Bot 和消息队列。配对时，旧设备会上传使用配对码派生密钥加密的 Bot 令牌包；网关最多保存 10 分钟、仅允许认领一次，且因从未见过配对码而无法读取其中内容。配对码本身不会存在网关上，网关只保存由它派生值的哈希。</span><span class="en"><strong>Device groups</strong>: devices you pair (to switch phones or use several) belong to one group with a random identifier, which owns the bots and the message queue. When you pair, the old device uploads a bundle of your bot tokens encrypted with a key derived from the pairing code; the gateway keeps it for ten minutes at most, until it is claimed once, and cannot read it because it never sees the code. The pairing code is not stored on the gateway; only a value derived from it is, in hashed form.</span></li>
+        <li><span class="zh"><strong>Bot 设置</strong>：网关保存 Bot 标识符、名称、头像引用、通知偏好设置以及 Bot 凭据的哈希值。</span><span class="en"><strong>Bot settings</strong>: the gateway stores bot identifiers, names, avatar references, notification preferences, and hashed bot credentials.</span></li>
+        <li><span class="zh"><strong>通知内容</strong>：经你授权持有 Bot token 的服务发送到网关的消息标题、正文、HTML 卡片、卡片数据、链接及相关元数据。这些内容会被临时存储，以便你的设备拉取。</span><span class="en"><strong>Notification content</strong>: services you authorize with a bot token send message titles, bodies, HTML cards, card data, links, and related message metadata to the gateway. This content is stored temporarily so your device can retrieve it.</span></li>
+        <li><span class="zh"><strong>运行信息</strong>：网络请求会向网关及托管基础设施暴露 IP 地址。网关使用 IP 地址做注册和配对限流，并记录运行错误与推送投递失败信息用于排障。</span><span class="en"><strong>Operational information</strong>: network requests expose an IP address to the gateway and hosting infrastructure. The gateway uses IP addresses for registration rate limits and records operational errors and push-delivery failures for troubleshooting.</span></li>
+      </ul>
+      <p><span class="zh">上述数据用于提供、保护并排查通知服务。通知内容和 Bot 设置与你的设备组关联。使用 Honk Push 不需要姓名、邮箱地址或手机号。</span><span class="en">These data are used to provide, secure, and troubleshoot the notification service. Notification content and bot settings are associated with your device group, which each of your devices belongs to. Honk Push does not require a name, email address, or phone number to use the app.</span></p>
+    </section>
+
+    <section class="doc-sec" id="device">
+      <h2><span class="zh">设备上的数据</span><span class="en">Data on your device</span></h2>
+      <p><span class="zh">消息历史和偏好设置保存在本机。设备凭据与 Bot 端到端加密密钥保存在系统钥匙串（Apple Keychain / Android Keystore）中。选作 Bot 头像的本地照片仅保存在设备本地，App 只向网关发送本地文件名引用，不会上传你的相册或通讯录。</span><span class="en">Message history and preferences are stored locally. Device credentials and bot encryption keys are stored using Apple's Keychain. A photo selected as a bot avatar is saved on the device; the app sends only its local filename reference to the gateway, not the selected photo. The app does not upload your photo library or contacts.</span></p>
+    </section>
+
+    <section class="doc-sec" id="delivery">
+      <h2><span class="zh">通知投递与其他服务</span><span class="en">Notification delivery and other services</span></h2>
+      <p><span class="zh">Apple Push Notification service（以及 Android 上的 Firebase Cloud Messaging）会处理设备推送 token 与通知负载（包括标题、正文和消息标识符）。设备随后向你的网关拉取 HTML 卡片及其他详情。托管基础设施提供商按运行网关所需处理网络流量与存储数据。</span><span class="en">Apple Push Notification service processes the device push token and notification payload, including the notification title/body and message identifiers. The device retrieves the HTML card and other details from your gateway. Infrastructure providers process network traffic and stored data as needed to operate the gateway.</span></p>
+      <p><span class="zh">如果你选择了没有自有推送凭据的网关（例如自建网关），该网关会通过推送中继发送每次推送，默认是位于 <code class="origin">https://honk.evumi.dev</code> 的官方 Honk 网关（运营者可更改或关闭）。中继会收到推送 token、平台、消息标识符、Bot 标识符、通知级别、哈希后的折叠键，以及该网关的 IP 地址与请求时间。默认情况下，中继推送不包含 Bot 名称、标题或正文；设备会从自己的网关拉取完整内容，在此之前通知横幅仅显示“新通知”。网关运营者可选择在中继推送中包含标题与正文。中继不存储推送内容：它仅维护已登记网关的表（标识符、密钥哈希、时间戳、是否封禁）和内存限流计数器，且不记录推送 token。</span><span class="en">If you select a gateway that has no push credentials of its own, for example a self-hosted one, that gateway sends each push through a push relay, by default the Honk gateway at <code class="origin">https://honk.evumi.dev</code> (the operator can change or switch this off). The relay receives the push token, platform, message identifier, bot identifier, notification level, a hashed collapse key, and the gateway's IP address and request time. By default a relayed push contains no bot name, title or body; the device fetches those from its own gateway, and until then the banner reads "New notification". A gateway operator can choose to include the bot name, title and body in relayed pushes. The relay does not store pushes: it keeps only a registry of the gateways it relays for (identifier, a hash of its key, timestamps, whether it is blocked) and in-memory rate-limit counters, and does not log push tokens.</span></p>
+      <p><span class="zh">Honk Push 不包含广告或跨应用追踪功能，不出售数据，也不用于广告画像。</span><span class="en">Honk Push does not include advertising or cross-app tracking features. Data is not sold or used for advertising profiling.</span></p>
+      <p><span class="zh">默认网关使用 HTTPS。默认情况下消息不开启端到端加密：网关运营者可以访问队列中的消息内容，Apple 与 Google 也会处理推送负载。你可以针对每个 Bot 在 App 中开启端到端加密：App 在设备端生成密钥（保存在 Keychain 或 Android Keystore 支持的存储中），绝不以明文发给网关，发送方使用该密钥加密消息内容。网关此后只存储和转发密文并拒绝明文消息，推送中也不含标题、正文或 Bot 名称，因此网关运营者、推送中继、Apple 与 Google 均无法读取内容。加密不会隐藏投递所需的元数据（目标 Bot、时间、大致体积、级别、分组与替换 id），也无法防御发送方或设备本身被入侵。多设备使用时，网关还会保存经设备组密钥封装后的 Bot 密钥（设备组密钥仅在配对数据包中经配对码加密传输），网关无法解密。请妥善保管设备密钥、Bot token 与加密密钥。</span><span class="en">The default gateway uses HTTPS. By default, messages are not end-to-end encrypted: the gateway operator can access queued message content, and Apple and Google process the notification payload. For each bot you can turn on end-to-end encryption in the app: the app generates a key that stays on your devices (in the Keychain or Android Keystore-backed storage) and is never sent to the gateway in readable form, and the sender encrypts the message content with it. The gateway then stores and forwards only ciphertext and refuses that bot's plaintext messages, and its pushes carry no title, body or bot name, so the gateway operator, a push relay, Apple and Google cannot read the content. Encryption does not hide the metadata the gateway needs to deliver a message: which bot receives it, when, its approximate size, and its level, group and replace id. It does not protect against a compromised sender (which holds the key) or a compromised device. If you use several devices, the gateway also stores each encrypted bot's key sealed with a group key that only your devices hold (the group key travels between your devices inside the pairing data, which is sealed with the pairing code), so the gateway cannot read it. Keep device secrets, bot tokens and encryption keys private.</span></p>
+      <p><span class="zh">在通知中打开链接或加载配置的远程头像可能会访问对应网站，适用该网站自身的隐私政策。</span><span class="en">Opening a link in a notification or loading a configured remote avatar may contact the relevant website. That site's own privacy practices apply.</span></p>
+    </section>
+
+    <section class="doc-sec" id="retention">
+      <h2><span class="zh">保留与删除</span><span class="en">Retention and deletion</span></h2>
+      <p><span class="zh">默认配置下，队列中的消息在 7 天后过期；设备组内所有设备均已确认（ack）的消息会在创建满约 1 天后由定期清理任务删除。推送 token 已被推送服务拒绝且 90 天内无任何请求的设备会被自动删除；如果它是设备组内最后一台设备，该组的 Bot 与队列消息也会一并删除。自建网关的运营者可以调整这些周期。设备记录与 Bot 设置会一直保留直至删除。本地历史记录独立于网关短期队列。</span><span class="en">The gateway's default configuration expires queued messages after seven days and removes messages that every device of your group has acknowledged about one day after they were created, during periodic cleanup. A device whose push token the push service has rejected and that has made no request for 90 days is deleted automatically, together with the group's bots and queued messages when it was the group's last device. Self-hosted operators can change these intervals. Device records and bot settings remain until deleted. Local history is separate from the temporary gateway queue.</span></p>
+      <p><span class="zh">你可以在 App 中删除单个 Bot（同时删除其队列消息），或在「设置」中从设备组移除设备。你也可以选择「设置 → 删除全部数据」，App 会请求网关删除整个设备组的全部设备注册、所有 Bot（其 token 立即失效）与队列消息（<code>DELETE /v1/devices/me?all=true</code>），并在网关确认后清空本机的消息、头像、Bot token、设备凭据与系统通知。仅删除本地消息或卸载 App 不一定会自动清除网关上的注册信息。通知权限可随时在系统设置中更改。</span><span class="en">You can delete a bot from the app to remove that bot and its queued messages. In Settings you can remove a device from your device group (the other devices and the bots stay). You can also delete everything the gateway holds for you: Settings, "Delete all data". The app asks the gateway to delete every device registration of the group, all its bots (their tokens stop working immediately) and the queued messages (<code>DELETE /v1/devices/me?all=true</code>), and only when the gateway confirms does it clear the messages, avatars, bot tokens, device credentials and notifications stored on the phone. Deleting a local message or uninstalling the app does not by itself necessarily remove the gateway registration. Notification permissions can be changed in iOS Settings.</span></p>
+      <p><span class="zh">如有运行日志或托管备份，它们独立于实时消息队列，遵循托管基础设施运营者的保留策略。</span><span class="en">Operational logs and hosting backups, where present, are separate from the live message queue and follow the infrastructure operator's retention practices.</span></p>
+    </section>
+
+    <section class="doc-sec" id="contact">
+      <h2><span class="zh">你的选择与联系方式</span><span class="en">Your choices and contact</span></h2>
+      <p><span class="zh">你可以随时在 App 中切换至自托管网关、重置 Bot token、删除 Bot、删除全部数据或关闭通知。如有关于默认网关的隐私问题或需要协助删除数据，请通过 <a href="https://github.com/evumi/honk/issues" rel="noopener">github.com/evumi/honk/issues</a> 联系维护者。请勿在公开 Issue 中发布设备密钥、Bot token、通知内容或其他私密信息，可先请求私下联系渠道。</span><span class="en">You may choose a self-hosted gateway in the app, revoke a bot token, delete a bot, delete all data, or disable notifications. For privacy questions or assistance with deletion on the default gateway, contact the maintainer through <a href="https://github.com/evumi/honk/issues" rel="noopener">github.com/evumi/honk/issues</a>. Do not post device secrets, bot tokens, notification contents, or other private information in a public issue; ask for a private follow-up channel.</span></p>
+      <p><span class="zh">服务变更时本政策可能更新，顶部日期标识当前版本。另可查看 <a href="/">Honk 官网</a> 与 <a href="/docs">API 文档</a>。</span><span class="en">This policy may be updated when the service changes. The date above identifies the current version. See also the <a href="/">Honk website</a> and <a href="/docs">API docs</a>.</span></p>
+    </section>
+  </main>
+</div>
+
+<footer class="foot foot-slim">
+  <div class="foot-legal">
+    <div class="foot-frame">
+      <span>© 2026 Honk</span>
+      <span class="made"><a href="https://apps.apple.com/app/id6835855786" rel="noopener">App Store</a> · <a href="/docs"><span class="zh">文档</span><span class="en">Docs</span></a> · <a href="/privacy"><span class="zh">隐私政策</span><span class="en">Privacy</span></a></span>
+      <a href="https://github.com/evumi/honk" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

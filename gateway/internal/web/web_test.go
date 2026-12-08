@@ -24,7 +24,7 @@ func get(t *testing.T, s *Site, method, path string, header map[string]string) *
 
 func TestPages(t *testing.T) {
 	s := New()
-	for _, p := range []string{"/", "/docs"} {
+	for _, p := range []string{"/", "/docs", "/privacy"} {
 		w := get(t, s, http.MethodGet, p, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s: %d", p, w.Code)
@@ -63,7 +63,7 @@ func TestPages(t *testing.T) {
 		}
 	}
 	// The files behind the clean URLs are not served under their own names.
-	for _, p := range []string{"/index.html", "/docs.html", "/assets/", "/assets/nope.css", "/docs/"} {
+	for _, p := range []string{"/index.html", "/docs.html", "/privacy.html", "/assets/", "/assets/nope.css", "/docs/", "/privacy/"} {
 		if w := get(t, s, http.MethodGet, p, nil); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", p, w.Code)
 		}
@@ -101,7 +101,7 @@ func idSet(html string) map[string]bool {
 // pages keep to the CSP (no inline scripts or style attributes).
 func TestLinks(t *testing.T) {
 	s := New()
-	pages := map[string]string{"/": body(t, s, "/"), "/docs": body(t, s, "/docs")}
+	pages := map[string]string{"/": body(t, s, "/"), "/docs": body(t, s, "/docs"), "/privacy": body(t, s, "/privacy")}
 	for page, html := range pages {
 		for _, m := range localRef.FindAllStringSubmatch(html, -1) {
 			target, frag := m[1], m[2]

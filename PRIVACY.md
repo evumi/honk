@@ -42,4 +42,4 @@ Operational logs and hosting backups, where present, are separate from the live 
 
 You may choose a self-hosted gateway in the app, revoke a bot token, delete a bot, delete all data, or disable notifications. For privacy questions or assistance with deletion on the default gateway, contact the maintainer through https://github.com/evumi/honk/issues. Do not post device secrets, bot tokens, notification contents, or other private information in a public issue; ask for a private follow-up channel.
 
-This policy may be updated when the service changes. The date above identifies the current version.
+This policy is also published at https://honk.evumi.dev/privacy. For product documentation, see https://honk.evumi.dev and https://honk.evumi.dev/docs. This policy may be updated when the service changes. The date above identifies the current version.

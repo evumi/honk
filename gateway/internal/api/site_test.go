@@ -16,7 +16,7 @@ func (fakeSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, "site "+r.URL.Path)
 }
 func (fakeSite) Routes() []string {
-	return []string{"/", "/docs", "/favicon.svg", "/install.sh", "/assets/*"}
+	return []string{"/", "/docs", "/privacy", "/favicon.svg", "/install.sh", "/assets/*"}
 }
 
 // The landing page and docs sit next to /bot<token>/<method> without taking
@@ -25,7 +25,7 @@ func TestSiteRoutes(t *testing.T) {
 	e := setupWith(t, Options{MessageTTL: time.Hour, SendRate: 100, SendBurst: 3, Site: fakeSite{}})
 	_, token := e.register("ios")
 
-	for _, p := range []string{"/", "/docs", "/favicon.svg", "/install.sh", "/assets/site.css", "/assets/fonts/a.woff2"} {
+	for _, p := range []string{"/", "/docs", "/privacy", "/favicon.svg", "/install.sh", "/assets/site.css", "/assets/fonts/a.woff2"} {
 		res, err := http.Get(e.srv.URL + p)
 		if err != nil {
 			t.Fatal(err)
@@ -48,7 +48,7 @@ func TestSiteRoutes(t *testing.T) {
 	}
 
 	off := setup(t)
-	for _, p := range []string{"/", "/docs"} {
+	for _, p := range []string{"/", "/docs", "/privacy"} {
 		res, err := http.Get(off.srv.URL + p)
 		if err != nil {
 			t.Fatal(err)
@@ -103,6 +103,8 @@ func TestLegacyHostRedirect(t *testing.T) {
 		{"HEAD", "honk.bunship.site", "/", "https://honk.evumi.dev/"},
 		{"GET", "HONK.BUNSHIP.SITE:443", "/docs?lang=en", "https://honk.evumi.dev/docs?lang=en"},
 		{"HEAD", "honk.bunship.site", "/docs", "https://honk.evumi.dev/docs"},
+		{"GET", "honk.bunship.site", "/privacy", "https://honk.evumi.dev/privacy"},
+		{"HEAD", "honk.bunship.site", "/privacy", "https://honk.evumi.dev/privacy"},
 	} {
 		res := req(tc.method, tc.host, tc.path, "")
 		res.Body.Close()
@@ -117,8 +119,8 @@ func TestLegacyHostRedirect(t *testing.T) {
 		}
 	}
 
-	// Canonical host serves the landing page and docs normally without redirecting.
-	for _, p := range []string{"/", "/docs"} {
+	// Canonical host serves the landing page, docs and privacy policy normally without redirecting.
+	for _, p := range []string{"/", "/docs", "/privacy"} {
 		res := req("GET", "honk.evumi.dev", p, "")
 		b, _ := io.ReadAll(res.Body)
 		res.Body.Close()

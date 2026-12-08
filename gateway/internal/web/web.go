@@ -44,7 +44,7 @@ type Site struct {
 }
 
 // pages maps the clean URLs to their files.
-var pages = map[string]string{"/": "index.html", "/docs": "docs.html"}
+var pages = map[string]string{"/": "index.html", "/docs": "docs.html", "/privacy": "privacy.html"}
 
 // New reads the embedded files.
 func New() *Site {
@@ -101,7 +101,7 @@ func New() *Site {
 // Routes are the patterns the API router hands to the site: the pages, the
 // favicon, the command line's install script and everything under /assets/.
 func (s *Site) Routes() []string {
-	return []string{"/", "/docs", "/favicon.svg", "/install.sh", "/assets/*"}
+	return []string{"/", "/docs", "/privacy", "/favicon.svg", "/install.sh", "/assets/*"}
 }
 
 // gzipped returns b compressed, or nil when that saves nothing.

@@ -211,11 +211,11 @@ func (s *Server) Handler() http.Handler {
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) { ok(w, "ok") })
 
-	// The landing page and the docs. Static routes win over /{bot}/{method}.
+	// The landing page, docs and privacy policy. Static routes win over /{bot}/{method}.
 	if s.opts.Site != nil {
 		for _, p := range s.opts.Site.Routes() {
 			h := s.opts.Site.ServeHTTP
-			if p == "/" || p == "/docs" {
+			if p == "/" || p == "/docs" || p == "/privacy" {
 				h = s.serveSitePage
 			}
 			r.Get(p, h)

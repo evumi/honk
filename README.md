@@ -1,6 +1,6 @@
 # Honk
 
-[中文](README.zh-CN.md) · [Website & Docs](https://honk.evumi.dev)
+[中文](README.zh-CN.md) · [Website & Docs](https://honk.evumi.dev) · [Privacy Policy](https://honk.evumi.dev/privacy)
 
 ![Honk: chat list, a chat with cards, new bot, bot settings](docs/screenshots/en.png)
 
@@ -58,7 +58,7 @@ make run        # works without push credentials (relay off): pushes are skipped
 make test
 ```
 
-The gateway also serves its own landing page at `/` and API docs at `/docs` (Chinese and English, light and dark), with the gateway's address filled into every example. They are static files embedded in the binary (`gateway/internal/web/site`, hand-written HTML, CSS and JavaScript, no build step) and load nothing from other origins.
+The gateway also serves its own landing page at `/`, API docs at `/docs` and privacy policy at `/privacy` (Chinese and English, light and dark), with the gateway's address filled into every example. They are static files embedded in the binary (`gateway/internal/web/site`, hand-written HTML, CSS and JavaScript, no build step) and load nothing from other origins.
 
 See `gateway/Dockerfile` for the container. Settings:
 
@@ -88,8 +88,8 @@ See `gateway/Dockerfile` for the container. Settings:
 | `HONK_METRICS_ADDR` | | e.g. `127.0.0.1:9100`: serves Prometheus text at `/metrics` on its own listener; off when empty |
 | `HONK_LOG_FORMAT` | `text` | `json` for structured logs |
 | `HONK_LOG_LEVEL` | `info` | `debug` also logs every request (the bot token in the path is hidden) |
-| `HONK_SITE` | `true` | serve the landing page at `/` and the API docs at `/docs` (`false`: both are 404) |
-| `HONK_CANONICAL_URL` / `HONK_REDIRECT_HOSTS` | | optional domain-migration redirect: `GET`/`HEAD` visits to `/` and `/docs` on comma-separated legacy hostnames in `HONK_REDIRECT_HOSTS` answer `308 Permanent Redirect` to `HONK_CANONICAL_URL`, while `/v1/*`, `/bot*` and `/healthz` stay served directly for backward compatibility |
+| `HONK_SITE` | `true` | serve the landing page at `/`, API docs at `/docs` and privacy policy at `/privacy` (`false`: all are 404) |
+| `HONK_CANONICAL_URL` / `HONK_REDIRECT_HOSTS` | | optional domain-migration redirect: `GET`/`HEAD` visits to `/`, `/docs` and `/privacy` on comma-separated legacy hostnames in `HONK_REDIRECT_HOSTS` answer `308 Permanent Redirect` to `HONK_CANONICAL_URL`, while `/v1/*`, `/bot*` and `/healthz` stay served directly for backward compatibility |
 
 `/metrics` has `honk_messages_total{kind}`, `honk_pushes_total{platform,route,result}` (`route` `direct` or `relay`; `ok`, `retry`, `token_gone`, `failed`), `honk_relay_requests_total{result}` and `honk_relay_pushes_total{platform}` on a relay, `honk_push_retries_total`, `honk_push_dropped_total{reason}`, `honk_http_requests_total{class}`, and the gauges `honk_devices`, `honk_bots` and `honk_push_queue_length`.
 
