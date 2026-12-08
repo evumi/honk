@@ -51,6 +51,7 @@ func TestPages(t *testing.T) {
 		"/assets/site.css":                     "text/css",
 		"/assets/site.js":                      "text/javascript",
 		"/assets/fonts/onest-latin-wght.woff2": "font/woff2",
+		"/assets/og.png":                       "image/png",
 		"/favicon.svg":                         "image/svg+xml",
 		"/install.sh":                          "text/plain",
 	} {
@@ -130,6 +131,12 @@ func TestLinks(t *testing.T) {
 		if zh, en := strings.Count(html, `class="zh"`), strings.Count(html, `class="en"`); zh != en {
 			t.Errorf("%s: %d zh and %d en spans", page, zh, en)
 		}
+		if !strings.Contains(html, `property="og:image" content="https://honk.evumi.dev/assets/og.png"`) {
+			t.Errorf("%s: missing og:image meta tag", page)
+		}
+		if !strings.Contains(html, `name="twitter:card" content="summary_large_image"`) {
+			t.Errorf("%s: missing twitter:card meta tag", page)
+		}
 	}
 	css := body(t, s, "/assets/site.css")
 	for _, m := range cssURL.FindAllStringSubmatch(css, -1) {
@@ -164,9 +171,11 @@ func TestGzip(t *testing.T) {
 	if w := get(t, s, http.MethodGet, "/docs", map[string]string{"Accept-Encoding": "gzip", "If-None-Match": gz.Header().Get("ETag")}); w.Code != http.StatusNotModified {
 		t.Errorf("gzip revalidation: %d", w.Code)
 	}
-	// Fonts are compressed already.
-	if w := get(t, s, http.MethodGet, "/assets/fonts/lato-latin-400.woff2", map[string]string{"Accept-Encoding": "gzip"}); w.Header().Get("Content-Encoding") != "" || w.Header().Get("Vary") != "" {
-		t.Errorf("font: %v", w.Header())
+	// Fonts and PNGs are compressed already.
+	for _, p := range []string{"/assets/fonts/lato-latin-400.woff2", "/assets/og.png"} {
+		if w := get(t, s, http.MethodGet, p, map[string]string{"Accept-Encoding": "gzip"}); w.Header().Get("Content-Encoding") != "" || w.Header().Get("Vary") != "" {
+			t.Errorf("%s: %v", p, w.Header())
+		}
 	}
 	for ae, want := range map[string]bool{
 		"gzip": true, "GZIP;q=0.5": true, "deflate, gzip;q=1.0": true, "*": true, "*;q=0.1": true,

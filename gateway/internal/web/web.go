@@ -70,6 +70,8 @@ func New() *Site {
 			ctype = "font/woff2"
 		case ".svg":
 			ctype = "image/svg+xml"
+		case ".png":
+			ctype = "image/png"
 		case ".txt", ".sh": // install.sh reads as text in a browser
 			ctype = "text/plain; charset=utf-8"
 		}
