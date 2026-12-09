@@ -979,3 +979,33 @@ test("snoozed bots are excluded from the Chats tab unread badge", async () => {
   expect(app.texts()).not.toContain("5");
   expect(app.texts()).toContain("3");
 });
+
+test("switching between Chats and Settings tabs keeps only the active tab mounted", async () => {
+  const app = await open("./App.tsx", { locale: "zh-Hans-CN", host: host() });
+  await app.waitFor("id:chat-aZ3kQ9xT");
+  expect(app.count("id:search")).toBe(1);
+  expect(app.count("id:dnd-row")).toBe(0);
+
+  await app.press("id:tab-settings");
+  await app.waitFor("id:dnd-row");
+  expect(app.count("id:search")).toBe(0);
+
+  await app.press("id:tab-chats");
+  await app.waitFor("id:search");
+  expect(app.count("id:dnd-row")).toBe(0);
+
+  // Rapid tap switching settles cleanly on the final selected tab.
+  await app.press("id:tab-settings");
+  await app.press("id:tab-chats");
+  await app.waitFor("id:search");
+  expect(app.count("id:dnd-row")).toBe(0);
+
+  // Scrubbing the floating tab bar switches tabs cleanly both ways.
+  await app.drag("id:tab-chats", { x: 110, y: 0 });
+  await app.waitFor("id:dnd-row");
+  expect(app.count("id:search")).toBe(0);
+
+  await app.drag("id:tab-settings", { x: -110, y: 0 });
+  await app.waitFor("id:search");
+  expect(app.count("id:dnd-row")).toBe(0);
+});

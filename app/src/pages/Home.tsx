@@ -1,5 +1,5 @@
 import type { JSX, Signal } from "nsh";
-import { Animated, cleanup, computed, createAnimatedValue, effect, List, safeArea, Scroll, ShaderTransition, signal, Text, View } from "nsh";
+import { Animated, cleanup, computed, createAnimatedValue, effect, List, safeArea, Scroll, signal, Text, View } from "nsh";
 import { AlertDialog, Input, NavPage } from "nsh/base";
 import { Haptics } from "nsh/mobile";
 import { Avatar, Badge, BAR_H, clearBrokenAvatars, EdgeBlur, Glyph, glass, Icon, Row, Section, TopBar } from "../components";
@@ -15,38 +15,8 @@ import { lang, langChoice, setLangChoice, tr, type LangChoice } from "../i18n";
 type Tab = "chats" | "settings";
 type ChatFilter = "all" | "unread" | "starred";
 
-// Subtle GPU cross-dissolve + directional micro-slide (3.5%) when switching Home tabs.
-const TAB_TRANSITION_WGSL = /* wgsl */ `
-struct Uniforms {
-  dir: f32,
-};
-
-fn sample_clamped(uv: vec2f, is_to: bool) -> vec4f {
-  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-    return vec4f(0.0);
-  }
-  if (is_to) {
-    return sample_to(uv);
-  }
-  return sample_from(uv);
-}
-
-fn shade(uv: vec2f) -> vec4f {
-  let p = clamp(nsh.progress, 0.0, 1.0);
-  let inv = 1.0 - p;
-  let t = 1.0 - inv * inv * inv;
-  let shift = 0.035;
-  let from_uv = (uv - vec2f(0.5)) / (1.0 - 0.015 * t) + vec2f(0.5) + vec2f(uniforms.dir * shift * t, 0.0);
-  let to_uv = (uv - vec2f(0.5)) / (0.985 + 0.015 * t) + vec2f(0.5) - vec2f(uniforms.dir * shift * (1.0 - t), 0.0);
-  let a = sample_clamped(from_uv, false);
-  let b = sample_clamped(to_uv, true);
-  return a * (1.0 - t) + b * t;
-}
-`;
-
 export function Home() {
   const tab = signal<Tab>("chats");
-  const tabDir = signal(1);
   // Keep chat list filter/edit state and loaded retention across tab switches.
   const query = signal("");
   const filter = signal<ChatFilter>("all");
@@ -56,7 +26,6 @@ export function Home() {
   const selectTab = (t: Tab) => {
     if (t === tab()) return;
     swipedRow.set(null);
-    tabDir.set(t === "settings" ? 1 : -1);
     tab.set(t);
     try {
       Haptics.selection();
@@ -68,18 +37,9 @@ export function Home() {
   return (
     <NavPage headerVisible={false} testID="home">
       <View style={{ flex: 1, backgroundColor: bg() }}>
-        <ShaderTransition
-          value={tab()}
-          source={TAB_TRANSITION_WGSL}
-          uniforms={{ dir: tabDir() }}
-          duration={220}
-          fallback="fade"
-          style={{ flex: 1 }}
-        >
-          <If when={tab() === "chats"} else={<SettingsTab p={p()} retention={retention} />}>
-            <ChatsTab p={p()} query={query} filter={filter} editing={editing} />
-          </If>
-        </ShaderTransition>
+        <If when={tab() === "chats"} else={<SettingsTab p={p()} retention={retention} />}>
+          <ChatsTab p={p()} query={query} filter={filter} editing={editing} />
+        </If>
         <EdgeBlur edge="bottom" height={safeArea().bottom + 90} tint={bg()} />
         <TabBar tab={tab()} onSelect={selectTab} p={p()} />
       </View>
@@ -264,7 +224,7 @@ function ChatsTab(props: { p: Palette; query: Signal<string>; filter: Signal<Cha
     return out;
   });
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, backgroundColor: p().bg }}>
       <If when={chats().length > 0}>
         <View style={{ paddingTop: safeArea().top + BAR_H + 14, paddingLeft: 16, paddingRight: 16, paddingBottom: 8, gap: 8 }}>
           <View style={{ height: 36, borderRadius: 12, backgroundColor: p().pill, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 10 }}>
@@ -729,7 +689,7 @@ function SettingsTab(props: { p: Palette; retention: Signal<Retention | null> })
     return u.replace(/^https?:\/\//, "").replace(/\/$/, "") || "…";
   };
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, backgroundColor: p().groupedBg }}>
       <Scroll style={{ flex: 1 }} contentStyle={{ gap: 22, paddingTop: safeArea().top + BAR_H + 18, paddingBottom: safeArea().bottom + 96 }}>
       <Section
         title={tr("推送")}
