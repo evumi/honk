@@ -31,4 +31,6 @@ tasks.test {
     systemProperty("honk.linkVectors", rootDir.resolve("../docs/link-vectors.json").absolutePath)
     // EncryptionTest reads the vector shared with the Go client and HonkKit.
     systemProperty("honk.e2e.vector", rootDir.resolve("../app/src/e2e.vector.json").absolutePath)
+    // BloubTest reads the vector shared with the nsh app and HonkKit.
+    systemProperty("honk.bloub.vector", rootDir.resolve("../app/src/bloub.vector.json").absolutePath)
 }

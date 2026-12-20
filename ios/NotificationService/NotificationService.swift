@@ -148,7 +148,8 @@ final class NotificationService: UNNotificationServiceExtension {
 
         let bot = (try? store.bot(id: info.botID)) ?? nil
         let level = [message?.level, initialPushLevel, bot?.defaultLevel].compactMap { $0 }.first { !$0.isEmpty } ?? ""
-        if (try? store.shouldSilence(botID: info.botID, level: level)) == true {
+        let silenced = (try? store.shouldSilence(botID: info.botID, level: level)) == true
+        if silenced {
             content.sound = nil
             if #available(iOS 15.0, *) { content.interruptionLevel = .passive }
         }
@@ -170,7 +171,7 @@ final class NotificationService: UNNotificationServiceExtension {
         if let file = await imageFile, let attachment = try? UNNotificationAttachment(identifier: "image", url: file) {
             content.attachments = [attachment]
         }
-        let png = CommunicationNotification.render(avatar, imageData: await imageData)
+        let png = CommunicationNotification.render(avatar, imageData: await imageData, level: level, silenced: silenced)
         let text = BannerText.choose(
             message: message, botName: bot?.name,
             pushTitle: content.title, pushSubtitle: content.subtitle, pushBody: content.body,
@@ -188,7 +189,7 @@ final class NotificationService: UNNotificationServiceExtension {
         switch avatar {
         case let .image(url): return await ImageCache(appGroup: appGroup).data(for: url, timeout: auxTimeout)
         case .local: return LocalAvatars(appGroup: appGroup).data(for: avatar.stringValue)
-        case .preset: return nil
+        case .preset, .bloub: return nil
         }
     }
 }

@@ -2,6 +2,7 @@
 // down from the top while the app is open. Tap opens the chat, swipe up
 // dismisses it, and it leaves by itself after a few seconds (inapp.ts).
 import { createAnimatedValue, effect, safeArea, signal, Text, View } from "nsh";
+import { bloubPhase } from "./bloub";
 import { Avatar, FLOAT_SHADOW } from "./components";
 import { tr } from "./i18n";
 import { banner, dismissBanner, openBanner, type Banner } from "./inapp";
@@ -82,7 +83,14 @@ export function InAppBanner() {
             <If when={b().timeSensitive}>
               <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 4, backgroundColor: "#ff8a00" }} />
             </If>
-            <Avatar avatar={b().avatar} size={40} />
+            <Avatar
+              avatar={b().avatar}
+              size={40}
+              expression={b().timeSensitive ? "surprised" : undefined}
+              reaction={b().timeSensitive ? "wide" : "notify"}
+              reactionKey={b().key}
+              phase={bloubPhase(b().botId)}
+            />
             <View style={{ flex: 1, gap: 2 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <Text style={{ flex: 1, fontSize: 15, fontWeight: "600", color: p().text, numberOfLines: 1 }}>{b().name}</Text>

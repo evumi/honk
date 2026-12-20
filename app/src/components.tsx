@@ -1,5 +1,25 @@
-import type { JSX } from "nsh";
-import { Canvas, Image, signal, keyboardFrame, Path2D, safeArea, Scroll, Text, View } from "nsh";
+import type { AnimatedNode, CompositeAnimation, JSX } from "nsh";
+import { Animated, Canvas, cleanup, createAnimatedValue, effect, Image, keyboardFrame, lifecycle, Path2D, reduceMotion, safeArea, Scroll, ShaderEffect, shadersAvailable, signal, Text, View } from "nsh";
+import {
+  BLOUB_SCALE_RATIO,
+  bloubColors,
+  BloubEngine,
+  DEFAULT_BLOUB_EXPRESSION,
+  DEFAULT_BLOUB_SHAPE,
+  drawBloubFrame,
+  drawPlushOverlay,
+  isBloubExpression,
+  isBloubPlushShape,
+  isBloubShape,
+  PLUSH_TINT_WGSL,
+  sampleStaticBloub,
+  type BloubExpressionId,
+  type BloubNativeIdle,
+  type BloubReaction,
+  type BloubShapeId,
+  type BloubStyle,
+} from "./bloub";
+import { PLUSH_ASSETS } from "./plushAssets";
 import { api } from "./host";
 import { badgeText } from "./format";
 import { tr } from "./i18n";
@@ -226,27 +246,61 @@ export const COLORS = ["#0a6ed1", "#2f6f3e", "#c2410c", "#6741d9", "#c2255c", "#
 
 export interface ParsedAvatar {
   /** `local`: an image the user picked, kept on this phone only (`local:<file>`). */
-  kind: "preset" | "image" | "local";
+  kind: "preset" | "bloub" | "image" | "local";
   icon: string;
   color: string;
   url: string;
+  shape: BloubShapeId;
+  expression: BloubExpressionId;
+  style: BloubStyle;
 }
 
 /**
- * Reads `preset:<icon>:<#rrggbb>`, an https URL or `local:<file>`; anything
- * else is the default bell. A preset whose icon the app no longer offers (the
- * ship) keeps its colour with the bell.
+ * Reads `preset:<icon>:<#rrggbb>`, `bloub:<shape>:<#rrggbb>:<expression>[:flat|plush]`,
+ * an https URL or `local:<file>`; anything else is the default bell.
+ * A preset whose icon the app no longer offers (the ship) keeps its colour with the bell.
  */
 export function parseAvatar(s: string): ParsedAvatar {
-  if (s.startsWith("https://")) return { kind: "image", icon: "bell", color: "#0a6ed1", url: s };
-  if (/^local:[A-Za-z0-9_-]+\.(jpg|png|webp|gif)$/.test(s)) return { kind: "local", icon: "bell", color: "#0a6ed1", url: "" };
-  const [kind, icon, color] = s.split(":");
-  if (kind === "preset" && /^#[0-9a-fA-F]{6}$/.test(color ?? "")) return { kind: "preset", icon: ICONS[icon] ? icon : "bell", color, url: "" };
-  return { kind: "preset", icon: "bell", color: "#0a6ed1", url: "" };
+  const base = {
+    icon: "bell",
+    color: "#0a6ed1",
+    url: "",
+    shape: DEFAULT_BLOUB_SHAPE,
+    expression: DEFAULT_BLOUB_EXPRESSION,
+    style: "flat" as BloubStyle,
+  };
+  if (s.startsWith("https://")) return { ...base, kind: "image", url: s };
+  if (/^local:[A-Za-z0-9_-]+\.(jpg|png|webp|gif)$/.test(s)) return { ...base, kind: "local" };
+  const parts = s.split(":");
+  if (parts.length === 3 && parts[0] === "preset" && /^#[0-9a-fA-F]{6}$/.test(parts[2] ?? "")) {
+    return { ...base, kind: "preset", icon: ICONS[parts[1]] ? parts[1] : "bell", color: parts[2] };
+  }
+  if ((parts.length === 4 || parts.length === 5) && parts[0] === "bloub" && /^#[0-9a-fA-F]{6}$/.test(parts[2] ?? "")) {
+    const rawStyle = parts[4];
+    if (rawStyle !== undefined && rawStyle !== "flat" && rawStyle !== "plush") return { ...base, kind: "preset" };
+    return {
+      ...base,
+      kind: "bloub",
+      shape: isBloubShape(parts[1]) ? parts[1] : DEFAULT_BLOUB_SHAPE,
+      color: parts[2],
+      expression: isBloubExpression(parts[3]) ? parts[3] : DEFAULT_BLOUB_EXPRESSION,
+      style: rawStyle === "plush" ? "plush" : "flat",
+    };
+  }
+  return { ...base, kind: "preset" };
 }
 
 export function presetAvatar(icon: string, color: string): string {
   return `preset:${icon}:${color}`;
+}
+
+export function bloubAvatar(
+  shape: BloubShapeId,
+  color: string,
+  expression: BloubExpressionId,
+  style: BloubStyle = "flat",
+): string {
+  return style === "plush" ? `bloub:${shape}:${color}:${expression}:plush` : `bloub:${shape}:${color}:${expression}`;
 }
 
 /** Local avatars' images as `data:` URLs, read from the host once each; `null`: the file is gone. */
@@ -296,14 +350,313 @@ export function AvatarImage(props: { src: string | null; size: number; fallback:
   );
 }
 
-export function Avatar(props: { avatar: string; size: number; iconScale?: number }) {
+const IDLE_LOOP_MS = 5600;
+const IDLE_T9 = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1];
+const BLINK_IN = [0, 0.42, 0.436, 0.454, 0.85, 0.864, 0.88, 0.9, 0.914, 0.93, 1];
+const BLINK_OUT = [1, 1, 0.08, 1, 1, 0.08, 1, 1, 0.08, 1, 1];
+const BREATH_OUT = IDLE_T9.map((u) => 1 + Math.sin(u * Math.PI * 4) * 0.01);
+const DRIFT_X_UNIT = IDLE_T9.map((u) => Math.sin(u * Math.PI * 2) * 0.7 + Math.sin(u * Math.PI * 4 + 1.1) * 0.3);
+const DRIFT_Y_UNIT = IDLE_T9.map((u) => Math.cos(u * Math.PI * 2 + 0.5) * 0.65 + Math.sin(u * Math.PI * 4 + 2.0) * 0.35);
+
+function buildNativeIdle(clock: AnimatedNode, size: number, phase: number, sleepy: boolean, scaleRatio: number): BloubNativeIdle {
+  const shift = (((phase / (IDLE_LOOP_MS / 1000)) % 1) + 1) % 1;
+  const t = shift > 1e-4 ? Animated.modulo(Animated.add(clock, shift), 1) : clock;
+  const amp = size * (sleepy ? 0.006 : 0.018);
+  const scale = size * scaleRatio;
+  const half = size / 2;
+  const zs = sleepy
+    ? [0, 1, 2].map((i) => {
+        const zu = Animated.modulo(Animated.add(t, i / 3), 1);
+        return {
+          x: zu.interpolate({
+            inputRange: [0, 0.25, 0.5, 0.75, 1],
+            outputRange: [half + 0.46 * scale, half + 0.58 * scale, half + 0.64 * scale, half + 0.74 * scale, half + 0.82 * scale],
+          }),
+          y: zu.interpolate({ inputRange: [0, 1], outputRange: [half - 0.52 * scale, half - 0.92 * scale] }),
+          scale: zu.interpolate({ inputRange: [0, 1], outputRange: [0.65, 1.1] }),
+          opacity: zu.interpolate({ inputRange: [0, 0.15, 0.55, 1], outputRange: [0, 0.9, 0.85, 0] }),
+        };
+      })
+    : undefined;
+  return {
+    blinkY: t.interpolate({ inputRange: BLINK_IN, outputRange: BLINK_OUT }),
+    driftX: t.interpolate({ inputRange: IDLE_T9, outputRange: DRIFT_X_UNIT.map((v) => v * amp) }),
+    driftY: t.interpolate({ inputRange: IDLE_T9, outputRange: DRIFT_Y_UNIT.map((v) => v * amp * 0.8) }),
+    breathY: t.interpolate({ inputRange: IDLE_T9, outputRange: BREATH_OUT }),
+    zs,
+  };
+}
+
+/** A procedural Flat or original Plush Bloub avatar on a soft circular tinted disc. */
+export function Bloub(props: {
+  shape: BloubShapeId;
+  color: string;
+  expression: BloubExpressionId;
+  style?: BloubStyle;
+  size: number;
+  hairline?: string;
+  bare?: boolean;
+  animated?: boolean;
+  phase?: number;
+  reaction?: BloubReaction;
+  reactionKey?: number;
+  testID?: string;
+}) {
+  const engine = new BloubEngine(props.shape, props.color, props.expression);
+  // Native-driven looping clock for 120 fps zero-JS idle liveliness (blink, drift, breath, sleepy Zs).
+  const idleClock = createAnimatedValue(0);
+  let idleLoop: CompositeAnimation | undefined;
+  const stopIdle = () => {
+    idleLoop?.stop();
+    idleLoop = undefined;
+  };
+  effect(() => {
+    const live = props.animated !== false && !reduceMotion() && lifecycle() === "active";
+    if (!live) {
+      stopIdle();
+      return;
+    }
+    if (!idleLoop) {
+      idleLoop = Animated.loop(Animated.timing(idleClock, { toValue: 1, duration: IDLE_LOOP_MS, easing: "linear" }));
+      void idleLoop.start();
+    }
+  });
+
+  // Finite RAF burst runs ONLY while a shape/expression morph or reaction (`wink`/`notify`/`wide`) is in flight.
+  const morphTick = signal(0);
+  let morphClock = 0;
+  let morphRaf: number | undefined;
+  let morphLastMs = 0;
+
+  const stopMorph = () => {
+    if (morphRaf !== undefined) {
+      cancelAnimationFrame(morphRaf);
+      morphRaf = undefined;
+    }
+    morphLastMs = 0;
+  };
+
+  const ensureMorphLoop = () => {
+    if (morphRaf !== undefined || typeof requestAnimationFrame !== "function") return;
+    if (props.animated === false || reduceMotion() || lifecycle() !== "active") return;
+    if (engine.isSettled(morphClock)) return;
+    morphLastMs = 0;
+    const step = (now: number) => {
+      morphRaf = undefined;
+      if (props.animated === false || reduceMotion() || lifecycle() !== "active") {
+        morphLastMs = 0;
+        return;
+      }
+      if (morphLastMs === 0) {
+        morphLastMs = now;
+        morphClock += 1 / 60;
+      } else {
+        morphClock += Math.min(Math.max(0.008, (now - morphLastMs) / 1000), 0.1);
+        morphLastMs = now;
+      }
+      morphTick.update((n) => n + 1);
+      if (!engine.isSettled(morphClock)) {
+        morphRaf = requestAnimationFrame(step);
+      } else {
+        morphLastMs = 0;
+      }
+    };
+    morphRaf = requestAnimationFrame(step);
+  };
+
+  cleanup(() => {
+    stopIdle();
+    stopMorph();
+  });
+
+  let initialized = false;
+  let lastReactionKey = props.reactionKey ?? 0;
+  let lastReaction: BloubReaction = "idle";
+  effect(() => {
+    const shape = props.shape;
+    const color = props.color;
+    const expr = props.expression;
+    const reaction = props.reaction ?? "idle";
+    const rKey = props.reactionKey ?? 0;
+    const live = props.animated !== false && !reduceMotion() && lifecycle() === "active";
+    if (!live) {
+      // Snap instantly when static or under reduced motion.
+      morphClock += 10;
+      engine.setShape(shape, morphClock);
+      engine.setColor(color, morphClock);
+      engine.setExpression(expr, morphClock);
+      engine.trigger("idle", morphClock);
+      morphClock += 10;
+      stopMorph();
+      morphTick.update((n) => n + 1);
+    } else {
+      engine.setShape(shape, morphClock);
+      engine.setColor(color, morphClock);
+      engine.setExpression(expr, morphClock);
+      if (reaction !== "idle" && (!initialized || rKey !== lastReactionKey || reaction !== lastReaction)) {
+        engine.trigger(reaction, morphClock);
+      } else if (reaction === "idle" && lastReaction !== "idle") {
+        engine.trigger("idle", morphClock);
+      }
+      morphTick.update((n) => n + 1);
+      ensureMorphLoop();
+    }
+    initialized = true;
+    lastReactionKey = rKey;
+    lastReaction = reaction;
+  });
+
+  // Native spring squish on Plush shape swaps (avoids nesting ShaderTransition inside ShaderEffect,
+  // which clears the offscreen capture on iOS Metal).
+  const plushPop = createAnimatedValue(1);
+  let lastPlushShape: BloubShapeId = props.shape;
+  effect(() => {
+    const shape = props.shape;
+    const isPlush = props.style === "plush" && isBloubPlushShape(shape);
+    const live = props.animated !== false && !reduceMotion() && lifecycle() === "active";
+    if (isPlush && live && shape !== lastPlushShape) {
+      plushPop.set(0.86);
+      void plushPop.spring(1, { damping: 14, stiffness: 320 });
+    }
+    lastPlushShape = shape;
+  });
+
+  const usePlushShader = () => props.style === "plush" && isBloubPlushShape(props.shape) && shadersAvailable();
+  const discColor = () => bloubColors(props.color).disc;
+  const plushAsset = () => PLUSH_ASSETS[isBloubPlushShape(props.shape) ? props.shape : DEFAULT_BLOUB_SHAPE];
+
+  // Memoize native idle AnimatedNodes so morph frames allocate zero new nodes.
+  let cachedIdleKey = "";
+  let cachedIdle: BloubNativeIdle | undefined;
+  const getNativeIdle = (w: number, phase: number, sleepy: boolean, scaleRatio: number): BloubNativeIdle => {
+    const key = `${w}|${phase}|${sleepy ? 1 : 0}|${scaleRatio}`;
+    if (key !== cachedIdleKey || !cachedIdle) {
+      cachedIdleKey = key;
+      cachedIdle = buildNativeIdle(idleClock, w, phase, sleepy, scaleRatio);
+    }
+    return cachedIdle;
+  };
+
+  return (
+    <If
+      when={usePlushShader()}
+      else={
+        <Canvas
+          testID={props.testID}
+          style={{ width: props.size, height: props.size }}
+          draw={(cx, size) => {
+            const shape = props.shape;
+            const color = props.color;
+            const expr = props.expression;
+            const scaleRatio = props.bare ? 0.42 : BLOUB_SCALE_RATIO;
+            const live = props.animated !== false && !reduceMotion();
+            morphTick();
+            const frame = live
+              ? engine.sample(morphClock, size.width, false, scaleRatio)
+              : sampleStaticBloub(shape, color, expr, size.width, scaleRatio);
+            const idle = live ? getNativeIdle(size.width, props.phase ?? 0, frame.sleepy, scaleRatio) : undefined;
+            drawBloubFrame(cx, size.width, frame, { hairline: props.hairline, bare: props.bare, idle });
+          }}
+        />
+      }
+    >
+      <View
+        testID={props.testID}
+        style={{
+          width: props.size,
+          height: props.size,
+          borderRadius: props.bare ? 0 : props.size / 2,
+          backgroundColor: props.bare ? "transparent" : discColor(),
+          overflow: "hidden",
+        }}
+      >
+        <View style={{ position: "absolute", left: 0, top: 0, width: props.size, height: props.size, scale: plushPop }}>
+          <ShaderEffect
+            source={PLUSH_TINT_WGSL}
+            uniforms={{ tint: props.color }}
+            paused
+            style={{ position: "absolute", left: 0, top: 0, width: props.size, height: props.size }}
+          >
+            <Image src={plushAsset()} style={{ width: props.size, height: props.size }} />
+          </ShaderEffect>
+          <Canvas
+            style={{ position: "absolute", left: 0, top: 0, width: props.size, height: props.size }}
+            draw={(cx, size) => {
+              const shape = props.shape;
+              const color = props.color;
+              const expr = props.expression;
+              const live = props.animated !== false && !reduceMotion();
+              morphTick();
+              const frame = live
+                ? engine.sample(morphClock, size.width, false, BLOUB_SCALE_RATIO)
+                : sampleStaticBloub(shape, color, expr, size.width, BLOUB_SCALE_RATIO);
+              const idle = live ? getNativeIdle(size.width, props.phase ?? 0, frame.sleepy, BLOUB_SCALE_RATIO) : undefined;
+              drawPlushOverlay(cx, size.width, frame, { idle });
+            }}
+          />
+        </View>
+        <If when={!props.bare && !!props.hairline}>
+          <View
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: props.size,
+              height: props.size,
+              borderRadius: props.size / 2,
+              borderWidth: 1,
+              borderColor: props.hairline ?? "transparent",
+              pointerEvents: "none",
+            }}
+          />
+        </If>
+      </View>
+    </If>
+  );
+}
+
+export function Avatar(props: {
+  avatar: string;
+  size: number;
+  iconScale?: number;
+  /** Expression override for Bloub avatars (state linkage: muted → sleepy, urgent → surprised). */
+  expression?: BloubExpressionId;
+  /** Temporary reaction animation for Bloub avatars (`wink` / `notify` / `wide`). */
+  reaction?: BloubReaction;
+  reactionKey?: number;
+  /** Whether Bloub avatars run their live idle/morph animation (default true). */
+  animated?: boolean;
+  /** Phase offset in seconds so sibling avatars blink independently. */
+  phase?: number;
+  testID?: string;
+}) {
   const a = () => parseAvatar(props.avatar);
   const src = () => (a().kind === "local" ? localImage(props.avatar) : a().kind === "image" ? a().url : null);
   return (
     <AvatarImage
       src={src()}
       size={props.size}
-      fallback={<Glyph icon={a().icon} color={a().color} size={props.size} hairline={palette().hairline} iconScale={props.iconScale} />}
+      testID={props.testID}
+      fallback={
+        <If
+          when={a().kind === "bloub"}
+          else={<Glyph icon={a().icon} color={a().color} size={props.size} hairline={palette().hairline} iconScale={props.iconScale} />}
+        >
+          <Bloub
+            testID={props.testID}
+            shape={a().shape}
+            color={a().color}
+            expression={props.expression ?? a().expression}
+            style={a().style}
+            size={props.size}
+            hairline={palette().hairline}
+            animated={props.animated}
+            phase={props.phase}
+            reaction={props.reaction}
+            reactionKey={props.reactionKey}
+          />
+        </If>
+      }
     />
   );
 }

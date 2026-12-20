@@ -37,9 +37,12 @@ jobs:
             ios:
               - 'ios/HonkKit/**'
               - 'app/src/host.contract.json'
+              - 'app/src/bloub.vector.json'
+              - 'scripts/gen-bloub-data.py'
               - '.github/workflows/ci.yml'
             app:
               - 'app/**'
+              - 'scripts/gen-bloub-data.py'
               - '.github/workflows/ci.yml'
             native:
               - 'native/**'
@@ -48,6 +51,7 @@ jobs:
               - 'android/**'
               - 'native/**'
               - 'app/**'
+              - 'scripts/gen-bloub-data.py'
               - '.github/workflows/ci.yml'
             iosapp:
               - 'ios/**'
@@ -147,6 +151,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: brew install longbridge/tap/nsh
+      - run: python3 scripts/gen-bloub-data.py --check
       - run: nsh check App.tsx && nsh test
         working-directory: app
 
@@ -198,8 +203,9 @@ jobs:
         with:
           packages: 'platforms;android-35 build-tools;35.0.0 cmake;3.22.1'
       - uses: gradle/actions/setup-gradle@v4
-      # AvatarIcons.kt is generated from the app's preset icons.
+      # AvatarIcons.kt is generated from the app's preset icons; BloubData & Plush PNG mirrors from gen-bloub-data.py.
       - run: node ../scripts/gen-android-icons.mjs --check
+      - run: python3 ../scripts/gen-bloub-data.py --check
       - name: Install nsh
         run: curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.5.1 sh && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: NSH_VERSION=v0.5.1 ../scripts/fetch-nsh-android.sh

@@ -1,9 +1,11 @@
 import { cleanup, Clipboard, effect, signal, Text, View } from "nsh";
 import { AlertDialog, NavPage, Switch } from "nsh/base";
-import { Avatar, FormBody, Icon, Row, Section } from "../components";
+import { Haptics } from "nsh/mobile";
+import { bloubPhase, type BloubReaction } from "../bloub";
+import { Avatar, FormBody, Icon, parseAvatar, Row, Section } from "../components";
 import { LEVELS, levelLabel, maskToken } from "../format";
 import { exportMessages } from "../archive";
-import { chooseSnooze, snoozeRowValue } from "../quiet";
+import { chooseSnooze, isEffectivelyMuted, snoozeRowValue } from "../quiet";
 import { api, type Level } from "../host";
 import { chatOf, nav, reload, snoozeNow, version } from "../store";
 import { palette, type Palette } from "../theme";
@@ -15,6 +17,20 @@ export function BotSettings(props: { botId: string }) {
   const token = signal<string | null>(null);
   const copied = signal(false);
   const busy = signal(false);
+  const reaction = signal<BloubReaction>("idle");
+  const reactionKey = signal(0);
+  const POKE_REACTIONS: readonly BloubReaction[] = ["wink", "notify", "wide"];
+  let pokeIndex = 0;
+  const isBloub = () => parseAvatar(chat()?.bot.avatar ?? "").kind === "bloub";
+  const pokeAvatar = () => {
+    if (!isBloub()) return;
+    reaction.set(POKE_REACTIONS[pokeIndex % POKE_REACTIONS.length]);
+    pokeIndex++;
+    reactionKey.update((k) => k + 1);
+    try {
+      Haptics.selection();
+    } catch {}
+  };
   let alive = true;
   let keySeq = 0;
   cleanup(() => {
@@ -187,7 +203,22 @@ export function BotSettings(props: { botId: string }) {
       >
         <View style={{ gap: 20, paddingBottom: 8 }}>
           <View style={{ alignItems: "center", gap: 4 }}>
-            <Avatar avatar={chat()?.bot.avatar ?? ""} size={88} />
+            <If
+              when={isBloub()}
+              else={<Avatar avatar={chat()?.bot.avatar ?? ""} size={88} />}
+            >
+              <View role="button" accessibilityLabel={tr("点按互动")} onPress={pokeAvatar} activeStyle={{ scale: 0.94 }}>
+                <Avatar
+                  avatar={chat()?.bot.avatar ?? ""}
+                  size={88}
+                  expression={isEffectivelyMuted(chat(), snoozeNow()) ? "sleepy" : undefined}
+                  reaction={reaction()}
+                  reactionKey={reactionKey()}
+                  phase={bloubPhase(props.botId)}
+                  animated={nav.routes().at(-1)?.name === "botSettings"}
+                />
+              </View>
+            </If>
             <Text style={{ marginTop: 8, fontSize: 24, fontWeight: "700", color: p().text }}>{chat()?.bot.name ?? ""}</Text>
             <Text style={{ fontSize: 15, color: p().hint }}>{tr("机器人 · 创建于 {date}", { date: created() })}</Text>
           </View>

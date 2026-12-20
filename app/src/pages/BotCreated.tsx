@@ -1,5 +1,6 @@
-import { Clipboard, signal, Text, View } from "nsh";
+import { cleanup, Clipboard, signal, Text, View } from "nsh";
 import { NavPage } from "nsh/base";
+import { bloubPhase } from "../bloub";
 import { Avatar, FormBody, Icon } from "../components";
 import { curlExample } from "../format";
 import { Confetti } from "../fx/Confetti";
@@ -25,6 +26,9 @@ export function BotCreated(props: { botId: string; token: string; botName: strin
   const p = palette;
   const copied = signal<"" | "token" | "curl">("");
   const sending = signal<Sending>("idle");
+  const celebrating = signal(true);
+  const celebTimer = setTimeout(() => celebrating.set(false), 2400);
+  cleanup(() => clearTimeout(celebTimer));
   const gateway = () => status()?.gatewayURL ?? "https://honk.example.com/";
   const example = () => curlExample(gateway(), props.token);
   const copy = async (what: "token" | "curl") => {
@@ -96,7 +100,15 @@ export function BotCreated(props: { botId: string; token: string; botName: strin
       >
         <View style={{ alignItems: "center", gap: 8, paddingTop: 12, paddingLeft: 32, paddingRight: 32 }}>
           <View style={{ width: 88, height: 88 }}>
-            <Avatar avatar={props.avatar} size={88} />
+            <Avatar
+              avatar={props.avatar}
+              size={88}
+              expression={celebrating() ? "excited" : undefined}
+              reaction="wink"
+              reactionKey={1}
+              phase={bloubPhase(props.botId)}
+              animated={nav.routes().at(-1)?.name === "botCreated"}
+            />
             <View
               style={{
                 position: "absolute", right: -2, bottom: -2, width: 30, height: 30, borderRadius: 15,

@@ -309,6 +309,16 @@ const EN: Record<string, string> = {
   "22:00 – 07:00（放行时效性）": "22:00 – 07:00 (allow Time Sensitive)",
   "23:00 – 08:00（全部静音）": "23:00 – 08:00 (silence all)",
   "{range} · 全静音": "{range} · all",
+  // bloub avatar picker
+  "图标": "Icons",
+  "扁平": "Flat",
+  "毛绒": "Plush",
+  "形状": "Shape",
+  "表情": "Expression",
+  "随机": "Random",
+  "点按互动": "Tap to react",
+  "支持多设备同步。时效性通知会自动切换惊讶表情，静音或免打扰时自动入睡。点按上方头像可以互动。":
+    "Syncs across devices. Time-sensitive alerts look surprised; muted or snoozed bots fall asleep. Tap the preview to play.",
 };
 
 /** The string in the current language; `{name}` placeholders are filled from `vars`. */

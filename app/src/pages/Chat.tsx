@@ -1,6 +1,7 @@
 import type { ListRef } from "nsh";
 import { Clipboard, cleanup, computed, Image, List, openUrl, signal, Text, View, effect, safeArea } from "nsh";
 import { AlertDialog, NavPage } from "nsh/base";
+import { bloubPhase, type BloubReaction } from "../bloub";
 import { Avatar, Badge, BAR_H, EdgeBlur, glass, Icon, TopBar } from "../components";
 import { clock, dayLabel, sameDay } from "../format";
 import { api, type Message } from "../host";
@@ -23,6 +24,10 @@ export function ChatPage(props: { botId: string; messageId?: number }) {
   const messages = signal<Message[]>([]);
   const starredOnly = signal(false);
   const starredList = signal<Message[] | null>(null);
+  const reaction = signal<BloubReaction>("idle");
+  const reactionKey = signal(0);
+  let loadedOnce = false;
+  let lastSeenNewest = 0;
   const chat = () => chatOf(props.botId);
   let loadingOlder = false;
   let reachedStart = false;
@@ -78,6 +83,13 @@ export function ChatPage(props: { botId: string; messageId?: number }) {
       const latest = await api.messages(props.botId);
       if (!alive || seq !== loadSeq) return;
       const newestBefore = messages()[0]?.id;
+      const newestNow = latest[0];
+      if (loadedOnce && newestNow && newestNow.id > lastSeenNewest) {
+        reaction.set(newestNow.level === "timeSensitive" ? "wide" : "wink");
+        reactionKey.update((k) => k + 1);
+      }
+      loadedOnce = true;
+      if (newestNow && newestNow.id > lastSeenNewest) lastSeenNewest = newestNow.id;
       if (away() && newestBefore !== undefined) {
         const at = latest.findIndex((m) => m.id === newestBefore);
         if (at > 0) fresh.set(fresh() + at);
@@ -299,7 +311,16 @@ export function ChatPage(props: { botId: string; messageId?: number }) {
           onBack={() => nav.pop()}
           right={
             <View testID="open-settings" role="button" accessibilityLabel={tr("Bot 设置")} onPress={() => nav.push({ name: "botSettings", botId: props.botId })}>
-              <Avatar avatar={chat()?.bot.avatar ?? ""} size={BAR_H} iconScale={0.56} />
+              <Avatar
+                avatar={chat()?.bot.avatar ?? ""}
+                size={BAR_H}
+                iconScale={0.56}
+                expression={isEffectivelyMuted(chat(), snoozeNow()) ? "sleepy" : undefined}
+                reaction={reaction()}
+                reactionKey={reactionKey()}
+                phase={bloubPhase(props.botId)}
+                animated={nav.routes().at(-1)?.name === "chat"}
+              />
             </View>
           }
         />
