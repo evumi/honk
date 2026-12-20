@@ -101,10 +101,10 @@ const trendCard = `<div style="padding:4px 0">
 </div>`;
 
 const bots: Bot[] = [
-  { id: "Bx7kQ2mT", name: L("Berth 部署", "Berth Deploys"), avatar: "preset:box:#1c1c1e", defaultLevel: "active", createdAt: now - 864e5 * 5, encrypted: false },
-  { id: "aR4nW9pZ", name: L("服务器告警", "Server Alerts"), avatar: "preset:alert:#c2410c", defaultLevel: "timeSensitive", createdAt: now - 864e5 * 4, encrypted: false },
+  { id: "Bx7kQ2mT", name: L("Berth 部署", "Berth Deploys"), avatar: "bloub:ghost:#6741d9:curious:plush", defaultLevel: "active", createdAt: now - 864e5 * 5, encrypted: false },
+  { id: "aR4nW9pZ", name: L("服务器告警", "Server Alerts"), avatar: "bloub:triangle:#e5484d:wary", defaultLevel: "timeSensitive", createdAt: now - 864e5 * 4, encrypted: false },
   { id: "Kc3vH8sL", name: L("CI 构建", "CI Builds"), avatar: "preset:check:#2f6f3e", defaultLevel: "active", createdAt: now - 864e5 * 3, encrypted: false },
-  { id: "Ev5tR2nD", name: L("Evumi 报告", "Evumi Reports"), avatar: "preset:chart:#6366f1", defaultLevel: "active", createdAt: now - 864e5 * 2, encrypted: false },
+  { id: "Ev5tR2nD", name: L("Evumi 报告", "Evumi Reports"), avatar: "bloub:cloud:#0a6ed1:happy:plush", defaultLevel: "active", createdAt: now - 864e5 * 2, encrypted: false },
 ];
 
 let nextId = 100;

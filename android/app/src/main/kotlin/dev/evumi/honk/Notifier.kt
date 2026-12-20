@@ -12,8 +12,13 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -30,6 +35,8 @@ import androidx.core.graphics.drawable.IconCompat
 import dev.evumi.honk.core.Avatar
 import dev.evumi.honk.core.AvatarIcons
 import dev.evumi.honk.core.Banner
+import dev.evumi.honk.core.Bloub
+import dev.evumi.honk.core.BloubStyle
 import dev.evumi.honk.core.Bot
 import dev.evumi.honk.core.BoundedRead
 import dev.evumi.honk.core.Deadline
@@ -67,6 +74,8 @@ class Notifier(private val context: Context) {
         val level: String,
         val date: Long,
         val muted: Boolean,
+        /** Whether this notification was silenced by mute/snooze/quiet hours (separate from foreground suppression). */
+        val silenced: Boolean = muted,
         val url: String = "",
         val copy: String = "",
         val open: String = "",
@@ -151,7 +160,12 @@ class Notifier(private val context: Context) {
                 Thread(it, "honk-picture").apply { isDaemon = true }.start()
             }
         }
-        val avatar = avatarBitmap(Avatar.parse(c.avatar), timeoutMs = minOf(5_000L, c.imageBudgetMs).coerceAtLeast(Deadline.MIN_SLICE_MS).toInt())
+        val avatar = avatarBitmap(
+            Avatar.parse(c.avatar),
+            timeoutMs = minOf(5_000L, c.imageBudgetMs).coerceAtLeast(Deadline.MIN_SLICE_MS).toInt(),
+            level = c.level,
+            silenced = c.silenced,
+        )
         val icon = avatar?.let(IconCompat::createWithBitmap)
         val bot = Person.Builder()
             .setName(c.botName)
@@ -294,15 +308,24 @@ class Notifier(private val context: Context) {
 
     /**
      * The avatar as a bitmap: an https image (cached, [timeoutMs] in all, 2 MB at
-     * most) or a picked image kept on the phone, else the preset: its icon in white on its colour, the same as the
-     * nsh app draws it (the path data in [AvatarIcons] is generated from the app's `ICONS`).
+     * most), a picked image kept on the phone, a procedural Flat/Plush Bloub
+     * (with expression linked to [level] and [silenced]), or the preset icon on its colour.
      */
-    fun avatarBitmap(avatar: Avatar, size: Int = 192, timeoutMs: Int = 5000): Bitmap? {
+    fun avatarBitmap(
+        avatar: Avatar,
+        size: Int = 192,
+        timeoutMs: Int = 5000,
+        level: String = "",
+        silenced: Boolean = false,
+    ): Bitmap? {
         if (avatar is Avatar.Image) {
             image(avatar.url, timeoutMs = timeoutMs)?.let { return circle(it, size) }
         }
         if (avatar is Avatar.Local) {
             localAvatars(context).file(avatar.stringValue)?.let { BitmapFactory.decodeFile(it.path) }?.let { return circle(it, size) }
+        }
+        if (avatar is Avatar.Bloub) {
+            return drawBloub(avatar, size, level, silenced)
         }
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
@@ -310,6 +333,219 @@ class Notifier(private val context: Context) {
         canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
         drawIcon(canvas, (avatar as? Avatar.Preset)?.icon ?: "bell", size)
         return bmp
+    }
+
+    /** Renders a Flat or original Plush Bloub avatar onto a circular [size]×[size] bitmap. */
+    private fun drawBloub(avatar: Avatar.Bloub, size: Int, level: String, silenced: Boolean): Bitmap {
+        val expr = Bloub.notificationExpression(avatar.expression, level, silenced)
+        val frame = Bloub.sample(avatar.shape, avatar.color, expr, size.toDouble())
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val r = size / 2f
+        val clipPath = Path().apply { addCircle(r, r, r, Path.Direction.CW) }
+        canvas.clipPath(clipPath)
+        val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = frame.palette.discArgb }
+        canvas.drawCircle(r, r, r, discPaint)
+
+        val plushBmp = if (avatar.style == BloubStyle.PLUSH) loadTintedPlush(avatar.shape, frame.color) else null
+        if (plushBmp != null) {
+            val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(plushBmp, null, Rect(0, 0, size, size), imgPaint)
+            plushBmp.recycle()
+            drawPlushOverlay(canvas, size, frame)
+        } else {
+            drawFlatBloub(canvas, size, frame)
+        }
+        return bmp
+    }
+
+    private fun drawFlatBloub(canvas: Canvas, size: Int, frame: Bloub.Frame) {
+        val spec = Bloub.bodyPath(frame.radii, size / 2.0, size / 2.0, frame.scale)
+        val bodyPath = Path().apply {
+            moveTo(spec.startX, spec.startY)
+            for (s in spec.segments) cubicTo(s.c1x, s.c1y, s.c2x, s.c2y, s.x, s.y)
+            close()
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = frame.palette.bodyArgb }
+        canvas.drawPath(bodyPath, bodyPaint)
+
+        canvas.save()
+        canvas.clipPath(bodyPath)
+        val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = frame.palette.eyeArgb }
+        val m = Matrix()
+        val rect = RectF()
+        for (e in frame.eyes) {
+            if (e.alpha <= 0.01) continue
+            canvas.save()
+            m.setValues(
+                floatArrayOf(
+                    e.a.toFloat(), e.c.toFloat(), e.tx.toFloat(),
+                    e.b.toFloat(), e.d.toFloat(), e.ty.toFloat(),
+                    0f, 0f, 1f,
+                ),
+            )
+            canvas.concat(m)
+            eyePaint.alpha = (e.alpha * 255).toInt().coerceIn(0, 255)
+            val hw = maxOf(e.w.toFloat(), 0.01f) / 2f
+            val hh = maxOf(e.h.toFloat(), 0.01f) / 2f
+            val rad = minOf(hw, hh)
+            rect.set(-hw, -hh, hw, hh)
+            canvas.drawRoundRect(rect, rad, rad, eyePaint)
+            canvas.restore()
+        }
+        canvas.restore()
+        if (frame.sleepy) drawSleepZs(canvas, size, frame)
+    }
+
+    private fun drawSleepZs(canvas: Canvas, size: Int, frame: Bloub.Frame) {
+        val half = size / 2.0
+        val zPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val zColor = if (frame.palette.luminance > 0.82) Color.WHITE else frame.palette.bodyArgb
+        val zHalo = frame.palette.discArgb
+        val zPath = Path()
+        val zs = listOf(
+            Triple(half + 0.56 * frame.scale, half - 0.72 * frame.scale, 0.15 * frame.scale to 0.92),
+            Triple(half + 0.76 * frame.scale, half - 0.92 * frame.scale, 0.21 * frame.scale to 0.78),
+        )
+        for ((zx, zy, sa) in zs) {
+            val (zSize, alpha) = sa
+            val zr = (zSize / 2.0).toFloat()
+            val lw = maxOf(1.3f, (zSize * 0.24).toFloat())
+            zPath.reset()
+            zPath.moveTo(zx.toFloat() - zr, zy.toFloat() - zr)
+            zPath.lineTo(zx.toFloat() + zr, zy.toFloat() - zr)
+            zPath.lineTo(zx.toFloat() - zr, zy.toFloat() + zr)
+            zPath.lineTo(zx.toFloat() + zr, zy.toFloat() + zr)
+            zPaint.color = zHalo
+            zPaint.strokeWidth = lw * 1.85f
+            zPaint.alpha = (alpha * 0.85 * 255).toInt().coerceIn(0, 255)
+            canvas.drawPath(zPath, zPaint)
+            zPaint.color = zColor
+            zPaint.strokeWidth = lw
+            zPaint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
+            canvas.drawPath(zPath, zPaint)
+        }
+    }
+
+    private fun drawPlushOverlay(canvas: Canvas, size: Int, frame: Bloub.Frame) {
+        val lum = frame.palette.luminance
+        val m = Matrix()
+        if (frame.sleepy) {
+            val stitchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                color = if (lum < 0.24) 0xFFF4F0E8.toInt() else 0xFF1C1A1D.toInt()
+                strokeCap = Paint.Cap.ROUND
+            }
+            val arc = Path()
+            for (e in frame.eyes) {
+                if (e.alpha <= 0.01) continue
+                canvas.save()
+                m.setValues(
+                    floatArrayOf(
+                        e.a.toFloat(), e.c.toFloat(), e.tx.toFloat(),
+                        e.b.toFloat(), e.d.toFloat(), e.ty.toFloat(),
+                        0f, 0f, 1f,
+                    ),
+                )
+                canvas.concat(m)
+                val hw = maxOf(e.w.toFloat(), 0.01f) * 0.72f
+                stitchPaint.strokeWidth = maxOf(1.3f, e.w.toFloat() * 0.24f)
+                stitchPaint.alpha = (e.alpha * 255).toInt().coerceIn(0, 255)
+                arc.reset()
+                arc.moveTo(-hw, 0f)
+                arc.quadTo(0f, hw * 1.15f, hw, 0f)
+                canvas.drawPath(arc, stitchPaint)
+                canvas.restore()
+            }
+            drawSleepZs(canvas, size, frame)
+        } else {
+            val shadowOffY = maxOf(0.8f, size * 0.016f)
+            val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF120C1C.toInt() }
+            val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val rect = RectF()
+            val colors = if (lum > 0.82) {
+                intArrayOf(0xFF3A3840.toInt(), 0xFF28262E.toInt(), 0xFF18171C.toInt())
+            } else {
+                intArrayOf(0xFFFFFFFF.toInt(), 0xFFFAF7F0.toInt(), 0xFFE2DBD0.toInt())
+            }
+            val stops = floatArrayOf(0f, 0.55f, 1f)
+
+            for (e in frame.eyes) {
+                if (e.alpha <= 0.01) continue
+                val hw = maxOf(e.w.toFloat(), 0.01f) / 2f
+                val hh = maxOf(e.h.toFloat(), 0.01f) / 2f
+                val rad = minOf(hw, hh)
+
+                // Soft 2-layer cast shadow onto fur.
+                for (layer in listOf(
+                    floatArrayOf(0.16f, 1.15f, 1.12f, 1.08f),
+                    floatArrayOf(0.20f, 0.60f, 1.03f, 1.02f),
+                )) {
+                    val alphaK = layer[0]
+                    val offK = layer[1]
+                    val sW = layer[2]
+                    val sH = layer[3]
+                    canvas.save()
+                    m.setValues(
+                        floatArrayOf(
+                            e.a.toFloat(), e.c.toFloat(), e.tx.toFloat(),
+                            e.b.toFloat(), e.d.toFloat(), e.ty.toFloat() + shadowOffY * offK,
+                            0f, 0f, 1f,
+                        ),
+                    )
+                    canvas.concat(m)
+                    shadowPaint.alpha = (e.alpha * alphaK * 255).toInt().coerceIn(0, 255)
+                    val rw = hw * sW
+                    val rh = hh * sH
+                    rect.set(-rw, -rh, rw, rh)
+                    canvas.drawRoundRect(rect, minOf(rw, rh), minOf(rw, rh), shadowPaint)
+                    canvas.restore()
+                }
+
+                // Warm 3D felt pill eye.
+                canvas.save()
+                m.setValues(
+                    floatArrayOf(
+                        e.a.toFloat(), e.c.toFloat(), e.tx.toFloat(),
+                        e.b.toFloat(), e.d.toFloat(), e.ty.toFloat(),
+                        0f, 0f, 1f,
+                    ),
+                )
+                canvas.concat(m)
+                eyePaint.shader = LinearGradient(-hw, -hh, hw, hh, colors, stops, Shader.TileMode.CLAMP)
+                eyePaint.alpha = (e.alpha * 255).toInt().coerceIn(0, 255)
+                rect.set(-hw, -hh, hw, hh)
+                canvas.drawRoundRect(rect, rad, rad, eyePaint)
+                canvas.restore()
+            }
+        }
+    }
+
+    private fun loadTintedPlush(shape: String, hex: String): Bitmap? {
+        val bytes = Bloub.plushResourceBytes(shape) ?: return null
+        val opts = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inMutable = true
+        }
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+        val mutable = if (bmp.isMutable) {
+            bmp
+        } else {
+            val copy = bmp.copy(Bitmap.Config.ARGB_8888, true)
+            bmp.recycle()
+            copy ?: return null
+        }
+        val w = mutable.width
+        val h = mutable.height
+        val pixels = IntArray(w * h)
+        mutable.getPixels(pixels, 0, w, 0, 0, w, h)
+        Bloub.tintArgbPixels(pixels, hex)
+        mutable.setPixels(pixels, 0, w, 0, 0, w, h)
+        return mutable
     }
 
     /** The preset icon as the app's `Glyph` draws it: 24-unit grid at half the size, stroke 1.8, round caps and joins, white. */

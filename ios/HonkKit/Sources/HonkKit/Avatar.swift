@@ -1,14 +1,21 @@
 import Foundation
 
-/// A bot avatar: a preset icon on a coloured circle, an image URL, or an
-/// image the user picked that is kept on this phone only.
+/// Visual material of a Bloub avatar.
+public enum BloubStyle: String, Equatable, Sendable {
+    case flat
+    case plush
+}
+
+/// A bot avatar: a preset icon on a coloured circle, a procedural Bloub
+/// character (flat vector or plush texture), an image URL, or an image the
+/// user picked that is kept on this phone only.
 ///
-/// Stored as a string in the bot's `avatar` field: `preset:<icon>:<#rrggbb>`
-/// (icon names are the app's own set, mapped to SF Symbols on iOS), an
-/// `https://` URL, or `local:<file>` (`LocalAvatars`). Anything else,
-/// including a preset icon the app no longer offers, falls back to the default.
+/// Stored as a string in the bot's `avatar` field: `preset:<icon>:<#rrggbb>`,
+/// `bloub:<shape>:<#rrggbb>:<expression>[:flat|plush]`, an `https://` URL, or
+/// `local:<file>` (`LocalAvatars`). Anything else falls back to the default.
 public enum Avatar: Equatable, Sendable {
     case preset(icon: String, color: String)
+    case bloub(shape: String, color: String, expression: String, style: BloubStyle)
     case image(URL)
     /// A file in `LocalAvatars`: `<name>.jpg`, `.png`, `.webp` or `.gif`.
     case local(String)
@@ -44,12 +51,30 @@ public enum Avatar: Equatable, Sendable {
             self = .preset(icon: icon, color: String(parts[2]))
             return
         }
+        if (parts.count == 4 || parts.count == 5), parts[0] == "bloub", Avatar.isHex(String(parts[2])) {
+            let style: BloubStyle
+            if parts.count == 5 {
+                guard let parsed = BloubStyle(rawValue: String(parts[4])) else {
+                    self = .default
+                    return
+                }
+                style = parsed
+            } else {
+                style = .flat
+            }
+            let shape = BloubData.radii[String(parts[1])] != nil ? String(parts[1]) : Bloub.defaultShape
+            let expr = BloubData.faces[String(parts[3])] != nil ? String(parts[3]) : Bloub.defaultExpression
+            self = .bloub(shape: shape, color: String(parts[2]), expression: expr, style: style)
+            return
+        }
         self = .default
     }
 
     public var stringValue: String {
         switch self {
         case let .preset(icon, color): return "preset:\(icon):\(color)"
+        case let .bloub(shape, color, expr, style):
+            return style == .plush ? "bloub:\(shape):\(color):\(expr):plush" : "bloub:\(shape):\(color):\(expr)"
         case let .image(url): return url.absoluteString
         case let .local(name): return "local:" + name
         }

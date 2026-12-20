@@ -10,10 +10,12 @@ import UserNotifications
 /// `INSendMessageIntent` in the app's and the extension's `NSUserActivityTypes`/
 /// `IntentsSupported`.
 public enum CommunicationNotification {
-    public static func render(_ avatar: Avatar, imageData: Data?, size: CGFloat = 120) -> Data? {
+    public static func render(_ avatar: Avatar, imageData: Data?, size: CGFloat = 120, level: String = "", silenced: Bool = false) -> Data? {
         switch avatar {
         case .image, .local:
             if let imageData, UIImage(data: imageData) != nil { return imageData }
+        case let .bloub(shape, color, expression, style):
+            return Bloub.renderPNG(shape: shape, color: color, expression: expression, style: style, size: Int(size), level: level, silenced: silenced)
         case .preset:
             break
         }

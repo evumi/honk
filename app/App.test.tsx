@@ -1009,3 +1009,64 @@ test("switching between Chats and Settings tabs keeps only the active tab mounte
   await app.waitFor("id:search");
   expect(app.count("id:dnd-row")).toBe(0);
 });
+
+test("creates a flat and plush Bloub bot and re-opens the editor on its style", async () => {
+  const chats = [
+    {
+      bot: { id: "aZ3kQ9xT", name: "毛绒助手", avatar: "bloub:octopus:#0a6ed1:happy:plush", defaultLevel: "active", createdAt: 1 },
+      muted: false,
+      pinned: false,
+      unread: 0,
+      last: null,
+    },
+  ];
+  const app = await open("./App.tsx", {
+    locale: "zh-Hans-CN",
+    host: host({
+      "honk.chats": () => chats,
+      "honk.bot.update": (d: unknown) => {
+        const u = d as { botId: string; name?: string; avatar?: string; defaultLevel?: string };
+        chats[0].bot = {
+          ...chats[0].bot,
+          name: u.name ?? chats[0].bot.name,
+          avatar: u.avatar ?? chats[0].bot.avatar,
+          defaultLevel: u.defaultLevel ?? chats[0].bot.defaultLevel,
+        };
+        return chats[0].bot;
+      },
+    }),
+  });
+  await app.waitFor("text:毛绒助手");
+
+  // Create a Plush Bloub bot with chosen shape, colour, and expression.
+  await app.press("id:new-bot");
+  await app.press("id:avatar-mode-plush");
+  await app.press("id:bloub-shape-cloud");
+  await app.press("id:bloub-color-#f08a24");
+  await app.press("id:bloub-expr-happy");
+  await app.press("id:bloub-preview");
+  await app.type("id:bot-name", "云端毛绒");
+  await app.press("id:create-bot");
+  await app.waitFor("text:bQ7mN2pR:secret-token");
+  expect(app.host.calls().find((c) => c.name === "honk.bot.create")?.data).toMatchObject({
+    name: "云端毛绒",
+    avatar: "bloub:cloud:#f08a24:happy:plush",
+    defaultLevel: "active",
+  });
+
+  // Back to Home, open the existing plush bot's settings and edit it into a flat Bloub.
+  await app.press("id:done");
+  await app.press("id:chat-aZ3kQ9xT");
+  await app.press("id:open-settings");
+  await app.press("id:edit-bot");
+  await app.waitFor("id:bloub-preview");
+  await app.press("id:avatar-mode-flat");
+  await app.press("id:bloub-shape-triangle");
+  await app.press("id:bloub-expr-surprised");
+  await app.press("id:create-bot");
+  await app.waitUntil(() => app.host.calls().some((c) => c.name === "honk.bot.update"));
+  expect(app.host.calls().find((c) => c.name === "honk.bot.update")?.data).toMatchObject({
+    botId: "aZ3kQ9xT",
+    avatar: "bloub:triangle:#0a6ed1:surprised",
+  });
+});

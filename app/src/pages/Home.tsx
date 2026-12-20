@@ -2,12 +2,13 @@ import type { JSX, Signal } from "nsh";
 import { Animated, cleanup, computed, createAnimatedValue, effect, List, safeArea, Scroll, signal, Text, View } from "nsh";
 import { AlertDialog, Input, NavPage } from "nsh/base";
 import { Haptics } from "nsh/mobile";
-import { Avatar, Badge, BAR_H, clearBrokenAvatars, EdgeBlur, Glyph, glass, Icon, Row, Section, TopBar } from "../components";
+import { bloubNotificationExpression, bloubPhase, type BloubExpressionId } from "../bloub";
+import { Avatar, Badge, BAR_H, clearBrokenAvatars, EdgeBlur, Glyph, glass, Icon, parseAvatar, Row, Section, TopBar } from "../components";
 import { lastSeen, listTime } from "../format";
 import { createDissolve, Dissolve } from "../fx/Dissolve";
 import { api, type Chat, type Message, type Retention } from "../host";
 import { chooseRetention, exportMessages, importMessages, retentionLabel } from "../archive";
-import { chooseDnd, chooseSnooze, DEFAULT_DND, dndLabel, isEffectivelyMuted, isSnoozed } from "../quiet";
+import { chooseDnd, chooseSnooze, DEFAULT_DND, dndLabel, isEffectivelyMuted, isQuietHoursActive, isSnoozed } from "../quiet";
 import { chats, devices, dnd, loadDevices, loadDnd, loadStatus, nav, reload, snoozeNow, status, version } from "../store";
 import { palette, type Palette } from "../theme";
 import { lang, langChoice, setLangChoice, tr, type LangChoice } from "../i18n";
@@ -374,9 +375,19 @@ function FilterPill(props: { testID: string; label: string; icon?: string; activ
   );
 }
 
+/** Effective Bloub expression for a chat row: silenced or quiet hours → sleepy, unread urgent → surprised. */
+function chatBloubExpression(c: Chat, now: number): BloubExpressionId | undefined {
+  if (isEffectivelyMuted(c, now)) return "sleepy";
+  const q = dnd();
+  if (c.unread > 0 && c.last?.level === "timeSensitive" && !isQuietHoursActive(q, "timeSensitive", now)) return "surprised";
+  if (isQuietHoursActive(q, c.last?.level || c.bot.defaultLevel, now)) return "sleepy";
+  return undefined;
+}
+
 /** A message that matches the search or starred filter; opens its chat on that message. */
 function MessageHit(props: { message: Message; bot: Chat["bot"]; p: Palette }) {
   const m = () => props.message;
+  const expr = () => bloubNotificationExpression(parseAvatar(props.bot.avatar).expression, m().level, false);
   return (
     <View
       testID={`hit-${m().id}`}
@@ -385,7 +396,7 @@ function MessageHit(props: { message: Message; bot: Chat["bot"]; p: Palette }) {
       activeStyle={{ backgroundColor: props.p.pill }}
       style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingLeft: 16, minHeight: 64, backgroundColor: props.p.bg }}
     >
-      <Avatar avatar={props.bot.avatar} size={40} iconScale={0.55} />
+      <Avatar avatar={props.bot.avatar} size={40} iconScale={0.55} expression={expr()} animated={false} />
       <View style={{ flex: 1, paddingTop: 8, paddingBottom: 8, paddingRight: 16, gap: 2, borderBottomWidth: 0.5, borderBottomColor: props.p.separator }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <Text style={{ flex: 1, fontSize: 15, fontWeight: "600", color: props.p.text, numberOfLines: 1 }}>{props.bot.name}</Text>
@@ -551,7 +562,13 @@ function ChatRow(props: { chat: Chat; p: Palette; editing: boolean }) {
       activeStyle={{ backgroundColor: props.p.pill }}
       style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingLeft: 16, height: 80, backgroundColor: props.p.bg, translate: [shift, 0] }}
     >
-      <Avatar avatar={c().bot.avatar} size={56} />
+      <Avatar
+        avatar={c().bot.avatar}
+        size={56}
+        expression={chatBloubExpression(c(), snoozeNow())}
+        phase={bloubPhase(c().bot.id)}
+        animated={nav.routes().at(-1)?.name === "home"}
+      />
       <View
         style={{
           flex: 1, height: 80, justifyContent: "center", gap: 2, paddingRight: 16,
